@@ -3,14 +3,15 @@ SWIPE SWITCHER for Windows 10 / 11
 
 BEFORE YOU START
 1. You need a webcam (built-in is fine) and a reasonably lit room.
-2. Extract this zip somewhere permanent, e.g. Documents\SwipeSwitcher (not inside Downloads\temp).
+2. Double-click SwipeSwitcher-Setup.exe and click through the installer (no admin needed).
+   Windows may say "Windows protected your PC" (the app isn't code-signed yet):
+   click "More info" -> "Run anyway".
 
 FIRST LAUNCH
-3. Open the folder and double-click SwipeSwitcher.exe.
-4. Windows may say "Windows protected your PC" (the app isn't code-signed yet):
-   click "More info" -> "Run anyway". Only the first time.
-5. The first start downloads the hand model (~8 MB) once. After that it works offline.
-6. It adds itself to the Start menu: next time just search "Swipe Switcher".
+3. Open "Swipe Switcher" from the Start menu (or the desktop shortcut).
+4. The first start downloads the hand model (~8 MB) once. After that it works offline.
+5. Updates: when a new version is out, the app shows "Update now". One click installs it.
+6. Uninstall: Settings -> Apps -> Swipe Switcher -> Uninstall.
 
 HOW TO USE
 - Press the green PLAY button. Status turns green = watching.

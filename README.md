@@ -4,20 +4,24 @@ Control your windows with hand gestures in front of the webcam. Windows 10/11 an
 Runs fully offline: MediaPipe's trained hand-gesture model on the CPU (~10 ms a frame).
 
 ## Download and use (no Python needed)
+
+The installed app updates itself: when a new release is out it shows **Update now**.
+
 Get the latest app from **[Releases](../../releases/latest)**:
 
-**Windows 10/11:** `SwipeSwitcher-windows.zip`
-1. Extract it somewhere permanent (e.g. Documents) and double-click `SwipeSwitcher.exe`.
-2. If Windows says *"Windows protected your PC"*: **More info → Run anyway** (first time only; the app isn't
-   code-signed yet).
-3. It adds itself to the Start menu. Press the green **▶**.
+**Windows 10/11:** `SwipeSwitcher-Setup.exe`
+1. Run it and click through the installer (installs for your user, no admin needed).
+2. If Windows says *"Windows protected your PC"*: **More info → Run anyway** (the app isn't code-signed yet).
+3. Open **Swipe Switcher** from the Start menu and press the green **▶**.
+(`SwipeSwitcher-windows.zip` is the same app without an installer.)
 
-**Linux:** `SwipeSwitcher-linux.tar.gz`
-1. Extract it, open a terminal in the folder and run `./install.sh` (no admin needed).
+**Linux:** `swipe-switcher_<version>_amd64.deb` (Ubuntu, Debian, Mint, Pop!_OS)
+1. Install it: double-click, or `sudo apt install ./swipe-switcher_*_amd64.deb`. Other distros: extract
+   `SwipeSwitcher-linux.tar.gz` and run `./install.sh`.
 2. Open **Swipe Switcher** from your apps menu and press **▶**.
 3. On Wayland it asks once for permission to press keys: **Fix now** + your password.
 4. GNOME: set a *Hide all normal windows* shortcut (Settings → Keyboard → Shortcuts → Navigation → Super+D)
-   for "minimise all". Wayland + app gestures: pin VS Code 1st and Chrome 2nd in the dock.
+   for "minimise all". 
 
 The first start downloads the hand model (~8 MB); after that it runs offline. Full steps are in the
 `README.txt` inside each download and in the app's **Help** tab.

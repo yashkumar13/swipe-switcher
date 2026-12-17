@@ -5,3 +5,5 @@ __pycache__/
 *.zip
 build/
 dist/
+installer/
+*.deb

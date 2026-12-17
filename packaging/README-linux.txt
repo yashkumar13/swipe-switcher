@@ -3,9 +3,10 @@ SWIPE SWITCHER for Linux (Ubuntu, Fedora, Mint, Debian... X11 or Wayland)
 
 BEFORE YOU START
 1. You need a webcam and a reasonably lit room.
-2. Open a terminal in this folder (right-click inside the folder -> "Open in Terminal") and run:
-       ./install.sh
-   That copies the app to ~/.local/share/swipe-switcher and adds it to your apps menu. No admin needed.
+2. Ubuntu / Debian / Mint: install swipe-switcher_<version>_amd64.deb (double-click it, or run
+       sudo apt install ./swipe-switcher_*_amd64.deb
+   ). It adds the app to your menu and sets up key access for Wayland. Updates come in-app.
+   Other distros: extract SwipeSwitcher-linux.tar.gz, open a terminal in the folder and run ./install.sh
 
 FIRST LAUNCH
 3. Open "Swipe Switcher" from your apps menu.

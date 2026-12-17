@@ -33,6 +33,7 @@ class Config:
     pose_ratio: float = 0.35          # share of the swipe's frames that must show that hand shape
     lost_grace: float = 0.3           # tracker may lose the hand this long mid-swipe (motion blur)
     hold_alt_for: float = 1.0         # keep Alt down this long after a swipe, to chain swipes
+    check_updates: bool = True        # look for a newer version on GitHub when the app opens
     idle_after: float = 5.0           # no hand this long -> check the camera less often
     idle_fps: int = 8
     # Linux only: override the desktop's shortcuts, e.g. "super+d", "ctrl+alt+d", "super+up". Empty = auto.

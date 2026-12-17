@@ -5,17 +5,17 @@ import os
 import sys
 import threading
 
-from PySide6.QtCore import (Property, QEasingCurve, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
+from PySide6.QtCore import (QUrl, Property, QEasingCurve, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
                             Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase, QIcon, QImage, QLinearGradient,
+from PySide6.QtGui import (QDesktopServices, QAction, QBrush, QColor, QFont, QFontDatabase, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect,
                                QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
                                QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import __version__, apps, config, keys, system
+from . import __version__, apps, config, keys, system, updater
 from .engine import Engine, EngineError
 
 # ---------------------------------------------------------------- look
@@ -128,26 +128,19 @@ class Card(QFrame):
 
 
 def make_icon(running=False):
-    pm = QPixmap(128, 128)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    g = QLinearGradient(0, 0, 128, 128)
+    """The app icon (assets/icon.png); a green dot on it while gestures are on."""
+    pm = QPixmap(os.path.join(ASSETS, "icon.png"))
+    if pm.isNull():
+        pm = QPixmap(128, 128)
+        pm.fill(QColor(ACCENT))
+    pm = pm.scaled(128, 128, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     if running:
-        g.setColorAt(0, QColor("#34d399"))
-        g.setColorAt(1, QColor("#059669"))
-    else:
-        g.setColorAt(0, QColor(ACCENT))
-        g.setColorAt(1, QColor(ACCENT2))
-    p.setBrush(g)
-    p.setPen(Qt.NoPen)
-    p.drawRoundedRect(4, 4, 120, 120, 34, 34)
-    f = QFont()
-    f.setPixelSize(70)
-    p.setFont(f)
-    p.setPen(QColor("white"))
-    p.drawText(pm.rect(), Qt.AlignCenter, "✋")
-    p.end()
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("#0d0f14"), 8))
+        p.setBrush(QColor("#34d399"))
+        p.drawEllipse(QPointF(100, 100), 22, 22)
+        p.end()
     return QIcon(pm)
 
 
@@ -336,6 +329,14 @@ class Preview(QWidget):
             p.drawText(r, Qt.AlignCenter, "📷\n\n" + self.placeholder)
 
 
+class UpdateBridge(QObject):
+    """Update thread -> GUI thread."""
+    found = Signal(object, bool)   # Update or None, asked by the user
+    failed = Signal(str, bool)
+    progress = Signal(int, int)
+    ready = Signal(str)            # installer path
+
+
 class Bridge(QObject):
     """Engine thread -> GUI thread."""
     event = Signal(str, object)
@@ -355,6 +356,12 @@ class Window(QMainWindow):
         self.bridge.finished.connect(self._on_finished)
         self.quitting = False
         self.count = 0
+        self.update_info = None
+        self.ub = UpdateBridge()
+        self.ub.found.connect(self._update_found)
+        self.ub.failed.connect(self._update_failed)
+        self.ub.progress.connect(self._update_progress)
+        self.ub.ready.connect(self._update_ready)
 
         self.setWindowTitle("Swipe Switcher")
         self.setWindowIcon(make_icon())
@@ -366,6 +373,8 @@ class Window(QMainWindow):
         self._load_into_form()
         if start_hidden:
             QTimer.singleShot(300, self.start)
+        if self.cfg.check_updates:
+            QTimer.singleShot(3000, lambda: self.check_updates(False))
 
     # ------------------------------------------------------------ layout
     def _build(self):
@@ -456,6 +465,18 @@ class Window(QMainWindow):
     # ------------------------------------------------------------ pages
     def _home_page(self):
         page, v = self._page("Home", "Wave at your webcam to switch windows, tabs and apps.")
+        self.banner = Card(pad=16, spacing=8)
+        bh = QHBoxLayout()
+        self.banner_text = label("", None, wrap=True)
+        bh.addWidget(self.banner_text, 1)
+        self.banner_btn = QPushButton("Update now")
+        self.banner_btn.setProperty("kind", "primary")
+        self.banner_btn.setCursor(Qt.PointingHandCursor)
+        self.banner_btn.clicked.connect(self.do_update)
+        bh.addWidget(self.banner_btn)
+        self.banner.lay.addLayout(bh)
+        self.banner.hide()
+        v.addWidget(self.banner)
         row = QHBoxLayout()
         row.setSpacing(16)
 
@@ -688,6 +709,20 @@ class Window(QMainWindow):
         sysc.lay.addLayout(btns)
         sysc.lay.addWidget(label(f"Settings file: {config.config_path()}", "faint", wrap=True))
         v.addWidget(sysc)
+
+        upc = Card(pad=22, spacing=16)
+        upc.lay.addWidget(label("Updates", "h2"))
+        self.auto_updates = self._toggle_row(upc, "Check for updates automatically",
+                                             "Looks for a new version when the app opens")
+        ur = QHBoxLayout()
+        chk = QPushButton("Check now")
+        chk.setCursor(Qt.PointingHandCursor)
+        chk.clicked.connect(lambda: self.check_updates(True))
+        ur.addWidget(chk)
+        self.update_status = label(f"You have version {__version__}.", "muted", wrap=True)
+        ur.addWidget(self.update_status, 1)
+        upc.lay.addLayout(ur)
+        v.addWidget(upc)
         v.addStretch()
         return page
 
@@ -835,6 +870,7 @@ class Window(QMainWindow):
         self.hold.setValue(round(c.hold_time * 10))
         self.camera.setValue(c.camera)
         self.open_only.setChecked(c.require_open_palm)
+        self.auto_updates.setChecked(c.check_updates)
         try:
             self.autostart.setChecked(system.autostart_enabled())
         except Exception:
@@ -866,6 +902,7 @@ class Window(QMainWindow):
         c.hold_time = self.hold.value() / 10
         c.camera = self.camera.value()
         c.require_open_palm = self.open_only.isChecked()
+        c.check_updates = self.auto_updates.isChecked()
         return c
 
     def save(self, saved_label=None):
@@ -994,6 +1031,77 @@ class Window(QMainWindow):
             QMessageBox.information(self, "Shortcut", f"Added. Look for “Swipe Switcher” in your apps.\n{path}")
         except Exception as e:
             QMessageBox.warning(self, "Shortcut", str(e))
+
+    # ------------------------------------------------------------ updates
+    def check_updates(self, asked):
+        if asked:
+            self.update_status.setText("Checking…")
+
+        def run():
+            try:
+                self.ub.found.emit(updater.check(), asked)
+            except Exception as e:  # offline, GitHub down, repo not public...
+                self.ub.failed.emit(str(e), asked)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _update_found(self, up, asked):
+        self.update_info = up
+        if not up:
+            if asked:
+                self.update_status.setText(f"You're up to date (version {__version__}).")
+            return
+        how = "Update now" if up.asset else "Download"
+        self.banner_text.setText(f"<b>Version {up.version} is out.</b> You have {__version__}. "
+                                 + ("One click installs it and reopens the app." if up.asset
+                                    else "Download the new installer from GitHub."))
+        self.banner_btn.setText(how)
+        self.banner_btn.setEnabled(True)
+        self.banner.show()
+        self.update_status.setText(f"Version {up.version} is available.")
+        if self.tray and (self.isHidden() or self.isMinimized()):
+            self.tray.showMessage("Swipe Switcher", f"Version {up.version} is available.",
+                                  QSystemTrayIcon.Information, 6000)
+
+    def _update_failed(self, err, asked):
+        if asked:
+            self.update_status.setText(f"Couldn't check for updates: {err}")
+
+    def do_update(self):
+        up = self.update_info
+        if not up:
+            return
+        if not up.asset:
+            QDesktopServices.openUrl(QUrl(up.page))
+            return
+        self.banner_btn.setEnabled(False)
+        self.banner_text.setText(f"Downloading version {up.version}…")
+
+        def run():
+            try:
+                path = updater.download(up, lambda d, t: self.ub.progress.emit(d, t))
+                self.ub.ready.emit(path)
+            except Exception as e:
+                self.ub.failed.emit(str(e), True)
+                self.ub.found.emit(up, False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _update_progress(self, done, total):
+        mb = done / 1e6
+        pct = f" ({done * 100 // total}%)" if total else ""
+        self.banner_text.setText(f"Downloading version {self.update_info.version}… {mb:.0f} MB{pct}")
+
+    def _update_ready(self, path):
+        self.banner_text.setText("Installing… the app will reopen by itself.")
+        QApplication.processEvents()
+        try:
+            updater.install(path)
+        except Exception as e:
+            self.banner_text.setText(f"Update didn't install: {e}")
+            self.banner_btn.setEnabled(True)
+            return
+        if sys.platform != "win32":
+            updater.restart()
+        self.quit()
 
     # ------------------------------------------------------------ window / tray
     def _show_window(self):

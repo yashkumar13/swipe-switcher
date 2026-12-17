@@ -1,7 +1,10 @@
-**Download:** `SwipeSwitcher-windows.zip` (Windows 10/11) or `SwipeSwitcher-linux.tar.gz` (Linux).
-Step-by-step instructions are inside each download (README.txt).
+**Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
+(Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.4.3:** Brave support: pick "Open Brave" for any gesture (Gestures page). "Add an app" now offers
+**New in 0.5.0:** real installers (Windows setup wizard with Start-menu + desktop shortcuts and an uninstaller;
+a .deb for Linux that also sets up key access on Wayland), in-app updates ("Update now"), and a proper app icon.
+
+**0.4.3:** Brave support: pick "Open Brave" for any gesture (Gestures page). "Add an app" now offers
 ready-made apps: Chrome, Brave, Edge, Firefox, VS Code, Spotify.
 
 **0.4.2:** closing the window quits the app completely, so nothing is left in the tray or running in the

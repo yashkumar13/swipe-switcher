@@ -59,6 +59,12 @@ jobs:
         if: matrix.name == 'windows'
         shell: pwsh
         run: |
+          $v = (Select-String -Path swipe_switcher\__init__.py -Pattern '__version__ = "(.+?)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw "innosetup install failed" } }
+          & $iscc "/DAppVersion=$v" packaging\windows-installer.iss
+          if ($LASTEXITCODE) { throw "installer build failed" }
+          Move-Item installer\SwipeSwitcher-Setup.exe SwipeSwitcher-Setup.exe
           Copy-Item packaging\README-windows.txt dist\SwipeSwitcher\README.txt
           Compress-Archive -Path dist\SwipeSwitcher -DestinationPath SwipeSwitcher-windows.zip
       - name: Package (Linux)
@@ -68,10 +74,14 @@ jobs:
           cp -r dist/SwipeSwitcher pkg/SwipeSwitcher-linux/
           cp packaging/install.sh packaging/uninstall.sh packaging/README-linux.txt pkg/SwipeSwitcher-linux/
           tar -C pkg -czf SwipeSwitcher-linux.tar.gz SwipeSwitcher-linux
+          packaging/build-deb.sh
       - uses: actions/upload-artifact@v4
         with:
           name: SwipeSwitcher-${{ matrix.name }}
-          path: SwipeSwitcher-${{ matrix.name }}.*
+          path: |
+            SwipeSwitcher-${{ matrix.name }}.*
+            SwipeSwitcher-Setup.exe
+            swipe-switcher_*_amd64.deb
           retention-days: 7
 
   release:
