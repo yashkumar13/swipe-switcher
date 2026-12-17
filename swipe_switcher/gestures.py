@@ -29,7 +29,7 @@ HOLD_MIN_SCORE = 0.65            # hold signs fire actions while still: the mode
 AXIS_SWITCH_TIME = (1.0, 2.0)   # s: after up/down, left/right waits 1 s; after left/right, up/down waits 2 s
                                 # (the arm drops and gets lifted back between sideways swipes)
 VERTICAL_CROSS = 0.4            # up/down must be straighter than left/right (arm swings arc)
-VERTICAL_EXTRA = 1.25           # and a bit longer
+VERTICAL_EXTRA = 1.1            # and a little longer
 FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand coming back, not a lock
 SWIPE_POSES = (OPEN, TWO)
 
@@ -238,7 +238,8 @@ class GestureDetector:
         # going the other way right after a swipe is usually the hand coming back:
         # it only counts once the hand has paused, and it has to be a bigger, clearer move
         reverse = self.last_dir and _opposite(direction, self.last_dir) and t - self.last_swipe_t < c.return_window
-        if reverse:
+        if reverse and not (axis == 2 and self.rested):
+            # up after down (restore after minimise) is a real move once the hand paused: normal size
             need *= c.return_distance_factor
 
         if abs(main) < need:
@@ -260,7 +261,7 @@ class GestureDetector:
             return None
 
         # closing the hand moves its centre down a little: that is not a swipe
-        if _closing(h, c.require_open_palm):
+        if _closing(h, c.require_open_palm, direction == DOWN):
             self.reason = "hand closing, not a swipe"
             h.clear()
             return None
@@ -287,12 +288,17 @@ class GestureDetector:
         return direction
 
 
-def _closing(h, shape_matters=True):
+def _closing(h, shape_matters=True, downward=True):
     """True if the hand closed (fist) during this stroke: openness dropped a lot, or the
-    model is sure the hand is now a fist / other non-swipe shape."""
+    model is sure the hand is now a fist / other non-swipe shape.
+
+    Closing a fist only moves the palm centre down, so the openness drop counts only for
+    downward strokes: lifting the arm tilts the palm and fingers look shorter, which is not a fist."""
     recent = list(h)[-3:]
     if shape_matters and any(s[4] and s[3] not in SWIPE_POSES for s in recent):
         return True
+    if not downward:
+        return False
     opens = [s[5] for s in h if s[5] is not None]
     return len(opens) >= 2 and max(opens) - opens[-1] > 0.3 * max(opens)
 

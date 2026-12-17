@@ -385,3 +385,58 @@ def test_diagonal_arc_is_not_up_or_down():
 
 def test_minimise_still_works_on_its_own():
     assert run(line(0.5, 0.25, 0.52, 0.65, 0.3))[0] == [DOWN]
+
+
+# ---- 0.5.7: swipe up must work like the others ---------------------------------------------
+def feed_open(d, path, open_vals, hold=0.4, start=0.0):
+    """Like feed(), with an openness value per frame (sure open hand)."""
+    out, t = [], start
+    for _ in range(int(hold * FPS)):
+        r = d.update(t, *path[0], OPEN, True, open_vals[0])
+        out += [r] if r else []
+        t += 1 / FPS
+    for (x, y), o in zip(path, open_vals):
+        r = d.update(t, x, y, OPEN, True, o)
+        out += [r] if r else []
+        t += 1 / FPS
+    return out, t
+
+
+def test_modest_swipe_up_with_a_little_arc():
+    # 27% of the frame up, slight sideways drift: an everyday "up"
+    path = [(0.5 + 0.1 * (i / 9) ** 2, 0.65 - 0.27 * i / 9) for i in range(10)]
+    out, _ = feed_open(SwipeDetector(Config()), path, [1.6] * 10)
+    assert out == [UP]
+
+
+def test_swipe_up_while_palm_tilts_back():
+    # lifting the arm tilts the palm: fingers look shorter (openness drops ~40%), hand stays open
+    path = line(0.5, 0.7, 0.5, 0.35, 0.3)
+    opens = [1.7 - 0.7 * i / (len(path) - 1) for i in range(len(path))]
+    out, _ = feed_open(SwipeDetector(Config()), path, opens)
+    assert out == [UP]
+
+
+def test_closing_fist_still_not_a_swipe_down():
+    path = line(0.5, 0.45, 0.5, 0.72, 0.3)
+    opens = [1.7 - 0.9 * i / (len(path) - 1) for i in range(len(path))]
+    out, _ = feed_open(SwipeDetector(Config()), path, opens)
+    assert out == []
+
+
+def test_up_after_down_restores_after_a_pause():
+    d = SwipeDetector(Config())
+    out, t = feed_open(d, line(0.5, 0.35, 0.5, 0.65, 0.3), [1.6] * 9)
+    assert out == [DOWN]
+    # pause half a second, then a normal-sized swipe up
+    out, _ = feed_open(d, line(0.5, 0.65, 0.5, 0.36, 0.3), [1.6] * 9, hold=0.5, start=t)
+    assert out == [UP]
+
+
+def test_dropping_hand_right_after_down_does_not_restore():
+    d = SwipeDetector(Config())
+    out, t = feed_open(d, line(0.5, 0.35, 0.5, 0.65, 0.3), [1.6] * 9)
+    assert out == [DOWN]
+    # no pause: hand goes straight back up
+    out, _ = feed_open(d, line(0.5, 0.65, 0.5, 0.3, 0.3), [1.6] * 9, hold=0.0, start=t)
+    assert out == []
