@@ -1,7 +1,11 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.6:** the window resizes properly. Nothing gets cut off on the right any more: on a narrower window the
+**New in 0.5.7:** fixes "Problem: ValueError: too many values to unpack". With the camera preview on, gesture
+control stopped as soon as a hand moved through the picture (Windows and Linux). The preview is fixed, and a glitch in
+the preview or in one action can no longer stop gesture control.
+
+**0.5.6:** the window resizes properly. Nothing gets cut off on the right any more: on a narrower window the
 cards stack and the gesture tiles use fewer columns, and you just scroll down. The window can also be made smaller.
 
 **0.5.5:** swiping left and right back and forth no longer minimises / restores windows. After a sideways

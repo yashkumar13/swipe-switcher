@@ -25,7 +25,7 @@ def draw(frame, lm, pose, detector, label, fps, reason=""):
     if lm:
         for p in lm:
             cv2.circle(frame, (int(p.x * w), int(p.y * h)), 3, GREY, -1)
-    for _, x, y, p in detector.history:
+    for _, x, y, p, *_ in detector.history:
         cv2.circle(frame, (int(x * w), int(y * h)), 6, COLORS.get(p, GREY), -1)
     text = POSE_TEXT.get(pose, "other hand shape" if lm else "no hand")
     cv2.putText(frame, f"{text}   {fps:.0f} fps", (10, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
@@ -104,7 +104,11 @@ class Engine:
                 self.on_event("reason", detector.reason)
             last_reason = detector.reason
             if gesture:
-                action = actions.handle(gesture)
+                try:
+                    action = actions.handle(gesture)
+                except Exception as e:  # one failed action must not stop the engine
+                    self.log(f"!! action: {type(e).__name__}: {e}")
+                    action = "failed"
                 self.on_event("gesture", (gesture, action))
                 label, label_until = f"{gesture.replace('_', ' ')}: {action}".upper(), t + 0.8
             actions.tick()
@@ -113,7 +117,10 @@ class Engine:
             if self.want_frames():
                 fps = fps * 0.9 + 0.1 / max(now - prev, 1e-3)
                 prev = now
-                draw(frame, lm, pose, detector, label if now < label_until else "", fps, detector.reason)
+                try:
+                    draw(frame, lm, pose, detector, label if now < label_until else "", fps, detector.reason)
+                except Exception as e:  # a preview glitch must never stop the gestures
+                    self.log(f"!! preview: {type(e).__name__}: {e}")
                 self.on_event("frame", frame)
             elif now - last_hand > cfg.idle_after and not actions.alt_held:
                 stop.wait(1 / cfg.idle_fps)  # nobody around: save CPU
