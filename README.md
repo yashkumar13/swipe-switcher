@@ -3,6 +3,25 @@
 Control your windows with hand gestures in front of the webcam. Windows 10/11 and Linux (X11 + Wayland).
 Runs fully offline: MediaPipe's trained hand-gesture model on the CPU (~10 ms a frame).
 
+## Download and use (no Python needed)
+Get the latest app from **[Releases](../../releases/latest)**:
+
+**Windows 10/11:** `SwipeSwitcher-windows.zip`
+1. Extract it somewhere permanent (e.g. Documents) and double-click `SwipeSwitcher.exe`.
+2. If Windows says *"Windows protected your PC"*: **More info → Run anyway** (first time only; the app isn't
+   code-signed yet).
+3. It adds itself to the Start menu. Press the green **▶**.
+
+**Linux:** `SwipeSwitcher-linux.tar.gz`
+1. Extract it, open a terminal in the folder and run `./install.sh` (no admin needed).
+2. Open **Swipe Switcher** from your apps menu and press **▶**.
+3. On Wayland it asks once for permission to press keys: **Fix now** + your password.
+4. GNOME: set a *Hide all normal windows* shortcut (Settings → Keyboard → Shortcuts → Navigation → Super+D)
+   for "minimise all". Wayland + app gestures: pin VS Code 1st and Chrome 2nd in the dock.
+
+The first start downloads the hand model (~8 MB); after that it runs offline. Full steps are in the
+`README.txt` inside each download and in the app's **Help** tab.
+
 ## Gestures (default)
 
 | Hand | Move | Does |
@@ -33,7 +52,7 @@ Built from how other open-source gesture apps and HCI research deal with the "Mi
 - **One stroke, one action:** waves, diagonal moves and slow drifts are ignored; the rest of a long swipe can't
   fire twice.
 
-## Install
+## Run from source (developers)
 Python 3.10+.
 ```bash
 python3 -m venv .venv
@@ -52,9 +71,9 @@ sudo ./linux-setup.sh
 
 ## Run
 ```bash
-python -m swipe_switcher --show --dry-run   # watch it detect, presses nothing
-python -m swipe_switcher --show --debug     # live, with preview and the reason a move didn't count
-python -m swipe_switcher                    # background, no preview
+python -m swipe_switcher                    # the app (play / pause, settings)
+python -m swipe_switcher --cli --show --dry-run   # terminal mode: watch it detect, presses nothing
+python -m swipe_switcher --cli --show --debug     # terminal mode, live, with the reason a move didn't count
 ```
 Stop: Ctrl+C, or `q` in the preview.
 
@@ -80,6 +99,11 @@ Apps: `title` is part of the window title (Windows, X11); `slot` is the app's po
 
 Tuning: `swipe_distance` (0.20 of the picture), `swipe_time` (0.6 s), `hold_time` (0.5 s), `engage_frames` (3),
 `min_hand_size` (0.12), `min_gesture_score` (0.5).
+
+## Build the apps
+Every push to `main` runs `.github/workflows/build.yml`: tests, then PyInstaller builds on Windows and Linux
+(each self-tested), published as a GitHub release (`v<version>`). Locally: `pip install pyinstaller` then
+`pyinstaller swipe-switcher.spec` → `dist/SwipeSwitcher/`.
 
 ## Tests
 ```bash

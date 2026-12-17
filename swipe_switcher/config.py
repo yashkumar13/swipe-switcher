@@ -86,3 +86,12 @@ def load():
         except OSError:
             pass
     return cfg
+
+
+def save(cfg):
+    path = config_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dataclasses.asdict(cfg), f, indent=2)
+    os.replace(tmp, path)

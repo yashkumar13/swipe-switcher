@@ -1,4 +1,5 @@
 mediapipe>=0.10.14
-opencv-python>=4.8
 pynput>=1.7
 evdev>=1.6; sys_platform == "linux"
+PySide6-Essentials>=6.6
+# OpenCV comes with mediapipe (opencv-contrib-python)

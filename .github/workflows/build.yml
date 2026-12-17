@@ -1,0 +1,96 @@
+name: Build apps
+
+# Every push to main: run the tests, build the Windows and Linux apps, and publish them as a GitHub release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - run: python -m pytest -q tests
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: ubuntu-22.04   # older Linux base = runs on more distros
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux libraries for the build and the self-test
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 libxcb-image0 libxcb-render-util0 libxcb-shape0 libxcb-randr0 libegl1
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Build (Windows)
+        if: matrix.name == 'windows'
+        run: pyinstaller --noconfirm swipe-switcher.spec
+      - name: Build (Linux)
+        if: matrix.name == 'linux'
+        run: xvfb-run -a pyinstaller --noconfirm swipe-switcher.spec
+      - name: Self-test the built app (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\SwipeSwitcher\SwipeSwitcher.exe -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "selftest failed: $($p.ExitCode)" }
+      - name: Self-test the built app (Linux)
+        if: matrix.name == 'linux'
+        run: xvfb-run -a dist/SwipeSwitcher/SwipeSwitcher --selftest
+      - name: Package (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          Copy-Item packaging\README-windows.txt dist\SwipeSwitcher\README.txt
+          Compress-Archive -Path dist\SwipeSwitcher -DestinationPath SwipeSwitcher-windows.zip
+      - name: Package (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          mkdir -p pkg/SwipeSwitcher-linux
+          cp -r dist/SwipeSwitcher pkg/SwipeSwitcher-linux/
+          cp packaging/install.sh packaging/uninstall.sh packaging/README-linux.txt pkg/SwipeSwitcher-linux/
+          tar -C pkg -czf SwipeSwitcher-linux.tar.gz SwipeSwitcher-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwipeSwitcher-${{ matrix.name }}
+          path: SwipeSwitcher-${{ matrix.name }}.*
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python3 -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('swipe_switcher/__init__.py').read())[1])")
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --title "Swipe Switcher $VERSION" --notes-file packaging/RELEASE_NOTES.md --target "$GITHUB_SHA"
+          fi
