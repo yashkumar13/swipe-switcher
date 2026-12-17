@@ -1,0 +1,235 @@
+"""Gesture detection from hand landmarks. Pure Python, no camera needed (unit-tested).
+
+Swipes (hand shape held before and during the move):
+  open hand  -> RIGHT / LEFT / UP / DOWN
+  V sign     -> TAB_RIGHT / TAB_LEFT
+Holds (shape held still for a moment, recognised by the trained model):
+  thumbs up  -> THUMBS_UP     "I love you" sign (thumb + index + pinky) -> LOVE_YOU
+What each gesture does is set in the config ("gestures"), see actions.py.
+"""
+
+import collections
+import math
+
+# MediaPipe hand landmark indices
+WRIST, THUMB_TIP, INDEX_BASE, MIDDLE_BASE = 0, 4, 5, 9
+FINGERS = ((8, 6), (12, 10), (16, 14), (20, 18))  # (tip, middle joint) for index..pinky
+PALM = (0, 5, 9, 13, 17)                          # wrist + finger bases
+
+RIGHT, LEFT, UP, DOWN = "right", "left", "up", "down"
+TAB_RIGHT, TAB_LEFT = "tab_right", "tab_left"
+OPEN, TWO, THUMBS_UP, LOVE_YOU, OTHER = "open", "two", "thumbs_up", "love_you", "other"
+HOLD_POSES = (THUMBS_UP, LOVE_YOU)
+SWIPE_POSES = (OPEN, TWO)
+
+# MediaPipe Gesture Recognizer labels -> our hand shapes
+MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU}
+
+
+def resolve_pose(label, score, fallback, min_score=0.5):
+    """Combine the trained model's label with the finger-position fallback -> (pose, sure).
+
+    The model is trusted when confident. Fast swipes blur and the model often says "None" then,
+    so the fallback may still say open / V sign (good enough mid-swipe), but never a hold sign.
+    """
+    if label and score >= min_score:
+        if label in MODEL_LABELS:
+            return MODEL_LABELS[label], True
+        if label != "None":
+            return OTHER, True  # fist, pointing, thumb down: clearly not a gesture hand
+    return (fallback if fallback in SWIPE_POSES else OTHER), False
+
+
+def palm_center(lm):
+    return (sum(lm[i].x for i in PALM) / len(PALM),
+            sum(lm[i].y for i in PALM) / len(PALM))
+
+
+def hand_size(lm):
+    """Width of the hand's bounding box as a share of the frame: small = far away (someone else)."""
+    xs = [p.x for p in lm]
+    ys = [p.y for p in lm]
+    return max(max(xs) - min(xs), max(ys) - min(ys))
+
+
+def _d(a, b):
+    return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def hand_pose(lm):
+    """Finger-position fallback: OPEN, TWO (V sign), THUMBS_UP or OTHER.
+
+    A finger is "out" when its tip is clearly farther from the wrist than its middle joint.
+    """
+    w = lm[WRIST]
+    out = [_d(lm[tip], w) > _d(lm[joint], w) * 1.1 for tip, joint in FINGERS]
+    palm = _d(lm[WRIST], lm[MIDDLE_BASE]) or 1e-6
+    thumb_out = _d(lm[THUMB_TIP], lm[INDEX_BASE]) > palm * 0.7
+    n = sum(out)
+    if n == 4 or (n == 3 and out[3]):  # a slightly curled finger still counts as open, unless it's the pinky
+        return OPEN
+    if out == [True, True, False, False]:
+        return TWO
+    if n == 0 and thumb_out:
+        return THUMBS_UP
+    return OTHER
+
+
+class GestureDetector:
+    """Feed one sample per frame with update(); returns a gesture name or None.
+
+    x, y are the palm centre in the mirrored image, 0..1, y growing downwards.
+    """
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.history = collections.deque()  # (t, x, y, pose) inside the swipe window
+        self.hand_since = None
+        self.lost_since = None
+        self.last_swipe_t = -1e9
+        self.last_dir = None
+        self.rested = True                  # hand has paused since the last swipe
+        self.still_since = None
+        self.prev = None
+        self.hold_pose, self.hold_since, self.hold_fired = None, None, False
+        self.streak_pose, self.streak = None, 0
+        self.engaged_until = -1e9          # an open hand / V sign was clearly shown: swipes allowed until then
+        self.reason = ""                    # why the last movement didn't count (for --debug)
+
+    # ------------------------------------------------------------------
+    def update(self, t, x=None, y=None, pose=OPEN, sure=True):
+        c = self.cfg
+        if x is None:
+            # fast swipes blur: forgive the tracker losing the hand for a few frames
+            if self.lost_since is None:
+                self.lost_since = t
+            if t - self.lost_since > c.lost_grace:
+                self.history.clear()
+                self.hand_since = self.prev = self.still_since = None
+                self.hold_pose = None
+                self.streak = 0
+                self.rested = True          # hand left the picture: next swipe is a fresh one
+            return None
+        self.lost_since = None
+        if self.hand_since is None:
+            self.hand_since = t
+
+        speed = 0.0
+        if self.prev:
+            dt = max(t - self.prev[0], 1e-3)
+            speed = math.hypot(x - self.prev[1], y - self.prev[2]) / dt
+        self.prev = (t, x, y)
+        if speed < c.still_speed:
+            self.still_since = self.still_since or t
+            if t - self.still_since >= c.rest_time:
+                self.rested = True
+        else:
+            self.still_since = None
+
+        # intent: a swipe only counts if an open hand / V sign was clearly recognised for a few
+        # frames in a row just before it ("engage" first, then move), like a clutch
+        if sure and pose in SWIPE_POSES:
+            self.streak = self.streak + 1 if pose == self.streak_pose else 1
+            self.streak_pose = pose
+            if self.streak >= c.engage_frames:
+                self.engaged_until = t + c.engage_window
+        elif sure:
+            self.streak = 0
+
+        held = self._hold(t, pose if sure else None, speed)
+        if held:
+            return held
+        if t - self.hand_since < c.settle_time:  # hand just came into view
+            return None
+        return self._swipe(t, x, y, pose)
+
+    # ------------------------------------------------------------------
+    def _hold(self, t, pose, speed):
+        """Thumbs up / I-love-you sign held still -> that gesture, once per hold."""
+        c = self.cfg
+        if pose != self.hold_pose:
+            self.hold_pose, self.hold_since, self.hold_fired = pose, t, False
+            return None
+        if pose not in HOLD_POSES or self.hold_fired or speed > c.still_speed * 2:
+            if speed > c.still_speed * 2:
+                self.hold_since = t
+            return None
+        if t - self.hold_since >= c.hold_time:
+            self.hold_fired = True
+            self.history.clear()
+            return pose
+        return None
+
+    def _swipe(self, t, x, y, pose):
+        c = self.cfg
+        h = self.history
+        h.append((t, x, y, pose))
+        while h and t - h[0][0] > c.swipe_time:
+            h.popleft()
+        if t - self.last_swipe_t < c.cooldown:
+            h.clear()  # the rest of the same stroke must not count again
+            return None
+        if len(h) < 3:
+            return None
+
+        dx = h[-1][1] - h[0][1]
+        dy = h[-1][2] - h[0][2]
+        if abs(dx) >= abs(dy):
+            main, cross, axis, need = dx, dy, 1, c.swipe_distance
+            direction = RIGHT if dx > 0 else LEFT
+        else:
+            main, cross, axis, need = dy, dx, 2, c.swipe_distance_vertical
+            direction = DOWN if dy > 0 else UP
+
+        # going the other way right after a swipe is usually the hand coming back:
+        # it only counts once the hand has paused, and it has to be a bigger, clearer move
+        reverse = self.last_dir and _opposite(direction, self.last_dir) and t - self.last_swipe_t < c.return_window
+        if reverse:
+            need *= c.return_distance_factor
+
+        if abs(main) < need:
+            self.reason = f"too short ({abs(main):.2f} of {need:.2f})" if abs(main) > need / 2 else ""
+            return None
+        if abs(cross) > abs(main) * c.max_cross_ratio:
+            self.reason = "too diagonal"
+            return None
+        # one clean stroke, not a wave: the path is not much longer than the distance covered
+        path = sum(abs(h[i][axis] - h[i - 1][axis]) for i in range(1, len(h)))
+        if path > abs(main) * 1.6:
+            self.reason = "wobbly / waving"
+            return None
+        # any change of direction soon after a swipe (hand coming back, arm dropping) needs a pause first
+        if (self.last_dir and direction != self.last_dir and t - self.last_swipe_t < c.return_window
+                and not self.rested):
+            self.reason = "hand coming back (pause first, or close your hand to bring it back)"
+            h.clear()
+            return None
+
+        # the hand shape during the swipe decides: open = windows, V sign = tabs, anything else = ignored.
+        # Blurry frames read as "other", so only a share of the frames needs the shape.
+        n_open = sum(s[3] == OPEN for s in h)
+        n_two = sum(s[3] == TWO for s in h)
+        enough = max(2, len(h) * c.pose_ratio)
+        if axis == 1 and n_two >= enough and n_two > n_open:
+            direction = TAB_RIGHT if dx > 0 else TAB_LEFT
+        elif c.require_open_palm and n_open < enough:
+            self.reason = "hand not open"
+            return None
+        if c.require_open_palm and t > self.engaged_until:
+            self.reason = "show an open hand (or V sign) for a moment first"
+            return None
+
+        self.last_swipe_t = t
+        self.last_dir = direction
+        self.rested = False
+        self.reason = ""
+        h.clear()
+        return direction
+
+
+SwipeDetector = GestureDetector  # old name
+
+
+def _opposite(a, b):
+    pairs = {RIGHT: LEFT, LEFT: RIGHT, UP: DOWN, DOWN: UP, TAB_RIGHT: TAB_LEFT, TAB_LEFT: TAB_RIGHT}
+    return pairs.get(a) == b

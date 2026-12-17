@@ -1,0 +1,263 @@
+"""Simulated hand paths through the swipe detector: no camera needed.  Run: python -m pytest tests"""
+
+from swipe_switcher.config import Config
+from swipe_switcher.gestures import (DOWN, LEFT, OPEN, OTHER, LOVE_YOU, RIGHT, TAB_LEFT, TAB_RIGHT, THUMBS_UP, TWO, UP,
+                                     SwipeDetector, hand_pose, resolve_pose)
+
+FPS = 30
+
+
+def run(path, pose=OPEN, cfg=None, hold=0.3, start=0.0):
+    """path: list of (x, y) points, one per frame, after holding the first point for `hold` seconds."""
+    d = SwipeDetector(cfg or Config())
+    return feed(d, path, pose, hold, start), d
+
+
+def feed(d, path, pose=OPEN, hold=0.3, start=0.0):
+    out, t = [], start
+    for _ in range(int(hold * FPS)):
+        r = d.update(t, *path[0], pose)
+        out += [r] if r else []
+        t += 1 / FPS
+    for x, y in path:
+        r = d.update(t, x, y, pose)
+        out += [r] if r else []
+        t += 1 / FPS
+    return out
+
+
+def line(x0, y0, x1, y1, secs):
+    n = max(2, int(secs * FPS))
+    return [(x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * i / (n - 1)) for i in range(n)]
+
+
+def test_four_directions():
+    assert run(line(0.2, 0.5, 0.8, 0.5, 0.3))[0] == [RIGHT]
+    assert run(line(0.8, 0.5, 0.2, 0.5, 0.3))[0] == [LEFT]
+    assert run(line(0.5, 0.2, 0.5, 0.8, 0.3))[0] == [DOWN]
+    assert run(line(0.5, 0.8, 0.5, 0.2, 0.3))[0] == [UP]
+
+
+def test_v_sign_switches_tabs():
+    assert run(line(0.2, 0.5, 0.8, 0.5, 0.3), pose=TWO)[0] == [TAB_RIGHT]
+    assert run(line(0.8, 0.5, 0.2, 0.5, 0.3), pose=TWO)[0] == [TAB_LEFT]
+
+
+def test_fires_mid_swipe_not_at_the_end():
+    # the gesture should fire as soon as the hand has gone far enough, well before the stroke ends
+    d = SwipeDetector(Config())
+    path, t, fired_at = line(0.1, 0.5, 0.9, 0.5, 0.4), 0.0, None
+    for _ in range(9):
+        d.update(t, *path[0], OPEN)
+        t += 1 / FPS
+    for i, (x, y) in enumerate(path):
+        if d.update(t, x, y, OPEN):
+            fired_at = i
+            break
+        t += 1 / FPS
+    assert fired_at is not None and fired_at < len(path) * 0.6
+
+
+def test_slow_drift_is_ignored():
+    assert run(line(0.2, 0.5, 0.8, 0.5, 2.0))[0] == []
+
+
+def test_diagonal_is_ignored():
+    assert run(line(0.2, 0.2, 0.7, 0.7, 0.3))[0] == []
+
+
+def test_wave_is_ignored():
+    wave = line(0.4, 0.5, 0.6, 0.5, 0.12) + line(0.6, 0.5, 0.4, 0.5, 0.12)
+    assert run(wave * 4)[0] == []
+
+
+def test_fist_and_pointing_are_ignored():
+    assert run(line(0.2, 0.5, 0.8, 0.5, 0.3), pose=OTHER)[0] == []
+
+
+def test_any_hand_option():
+    cfg = Config(require_open_palm=False)
+    assert run(line(0.2, 0.5, 0.8, 0.5, 0.3), pose=OTHER, cfg=cfg)[0] == [RIGHT]
+
+
+def test_hand_entering_from_below_is_not_up():
+    # hand rises into view and keeps moving: settle time swallows the entry
+    assert run(line(0.5, 0.95, 0.5, 0.6, 0.25), hold=0.0)[0] == []
+
+
+def test_bringing_the_hand_back_is_not_a_swipe():
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.2, 0.5, 0.8, 0.5, 0.3))
+    out += feed(d, line(0.8, 0.5, 0.2, 0.5, 0.3), hold=0.1, start=0.65)
+    assert out == [RIGHT]
+
+
+def test_dropping_the_arm_after_a_swipe_is_not_down():
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.2, 0.5, 0.8, 0.5, 0.3))
+    out += feed(d, line(0.8, 0.5, 0.8, 0.95, 0.2), hold=0.0, start=0.65)
+    assert out == [RIGHT]
+
+
+def test_chained_swipes_same_direction():
+    d = SwipeDetector(Config())
+    out = []
+    for k in range(3):  # swipe right, hand vanishes, comes back left side, swipe right again
+        out += feed(d, line(0.2, 0.5, 0.8, 0.5, 0.25), start=k * 1.0)
+        d.update(k * 1.0 + 0.6)  # hand out of view
+        d.update(k * 1.0 + 0.95)
+    assert out == [RIGHT, RIGHT, RIGHT]
+
+
+class P:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+
+def hand(fingers_out, thumb_out=False):
+    """Fake 21 landmarks: wrist at bottom, each finger's tip above or folded below its middle joint."""
+    lm = [P(0.5, 0.5) for _ in range(21)]
+    lm[0] = P(0.5, 0.9)
+    lm[5], lm[9] = P(0.45, 0.65), P(0.5, 0.65)
+    lm[4] = P(0.25, 0.45) if thumb_out else P(0.47, 0.68)
+    for (tip, joint), out in zip(((8, 6), (12, 10), (16, 14), (20, 18)), fingers_out):
+        lm[joint] = P(0.5, 0.6)
+        lm[tip] = P(0.5, 0.4 if out else 0.75)
+    return lm
+
+
+def test_hand_pose():
+    assert hand_pose(hand([1, 1, 1, 1])) == OPEN
+    assert hand_pose(hand([0, 1, 1, 1])) == OPEN
+    assert hand_pose(hand([0, 0, 0, 0], thumb_out=True)) == THUMBS_UP
+    assert hand_pose(hand([1, 1, 0, 0])) == TWO
+    assert hand_pose(hand([1, 0, 0, 0])) == OTHER
+    assert hand_pose(hand([0, 0, 0, 0])) == OTHER
+
+
+def test_fast_swipe_at_15fps_with_blurred_frames():
+    """Low-fps webcam: a few frames lose the hand and the rest read as 'other' because of blur."""
+    d = SwipeDetector(Config())
+    t, out = 0.0, []
+    for _ in range(6):                     # hold an open hand ~0.4 s
+        d.update(t, 0.2, 0.5, OPEN)
+        t += 1 / 15
+    for i, x in enumerate([0.27, 0.36, None, None, 0.62, 0.72, 0.8]):
+        r = d.update(t, x, 0.5, OTHER) if x is not None else d.update(t)
+        out += [r] if r else []
+        t += 1 / 15
+    assert out == [RIGHT]
+
+
+def test_hand_gone_for_long_resets():
+    d = SwipeDetector(Config())
+    feed(d, [(0.2, 0.5)], hold=0.4)
+    for k in range(10):                    # 0.6 s without a hand
+        d.update(0.5 + k * 0.06)
+    assert not d.history and d.hand_since is None
+
+
+def test_old_config_file_is_replaced(tmp_path, monkeypatch):
+    import json
+    from swipe_switcher import config
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    p = config.config_path()
+    import os
+    os.makedirs(os.path.dirname(p))
+    json.dump({"swipe_distance": 0.30, "swipe_time": 0.45}, open(p, "w"))  # v1 file, no version
+    cfg = config.load()
+    assert cfg.swipe_distance == config.Config().swipe_distance and json.load(open(p))["version"] == config.Config.version
+    json.dump({**json.load(open(p)), "swipe_distance": 0.2}, open(p, "w"))  # user tweak on v2 is kept
+    assert config.load().swipe_distance == 0.2
+
+
+def test_return_stroke_after_a_pause_needs_a_bigger_move():
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.3, 0.5, 0.7, 0.5, 0.25))                  # right
+    out += feed(d, line(0.7, 0.5, 0.45, 0.5, 0.25), hold=0.5, start=0.6)  # pause, small move back
+    assert out == [RIGHT]
+
+
+def test_deliberate_reverse_after_a_pause_counts():
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.2, 0.5, 0.8, 0.5, 0.25))
+    out += feed(d, line(0.8, 0.5, 0.2, 0.5, 0.25), hold=0.5, start=0.6)   # pause, full swipe back
+    assert out == [RIGHT, LEFT]
+
+
+def test_closed_hand_coming_back_is_ignored():
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.2, 0.5, 0.8, 0.5, 0.25))
+    out += feed(d, line(0.8, 0.5, 0.2, 0.5, 0.25), pose=OTHER, hold=0.5, start=0.6)
+    assert out == [RIGHT]
+
+
+def test_hold_thumbs_up_fires_once():
+    d = SwipeDetector(Config())
+    out = feed(d, [(0.5, 0.5)] * 45, pose=THUMBS_UP, hold=0.0)     # 1.5 s still
+    assert out == [THUMBS_UP]
+
+
+def test_moving_thumbs_up_does_not_fire():
+    d = SwipeDetector(Config())
+    path = [(0.3 + 0.01 * i * (-1) ** i, 0.5) for i in range(30)]   # jittering around fast
+    path = [(0.2 + 0.02 * i, 0.5) for i in range(30)]              # sliding across
+    assert feed(d, path, pose=THUMBS_UP, hold=0.0) == []
+
+
+def test_one_long_swipe_fires_once():
+    assert run(line(0.05, 0.5, 0.95, 0.5, 0.5))[0] == [RIGHT]
+
+
+def test_actions_mapping():
+    from swipe_switcher.actions import Actions
+    from swipe_switcher.keys import Keys
+
+    class Rec:
+        def __init__(s): s.log = []
+        def down(s, n): s.log.append("+" + n)
+        def up(s, n): s.log.append("-" + n)
+        def close(s): pass
+
+    cfg = Config()
+    cfg.gestures["love_you"] = "keys:ctrl+shift+t"
+    r = Rec()
+    a = Actions(cfg, Keys(r), "wayland", log=lambda *x: None)
+    assert a.check() == []
+    for g in (RIGHT, DOWN, DOWN, UP, UP, LOVE_YOU):
+        a.handle(g)
+    a.close()
+    assert " ".join(r.log) == ("+alt +tab -tab -alt +super +d -d -super +super +d -d -super "
+                              "+ctrl +shift +t -t -shift -ctrl")
+    cfg.gestures["up"] = "app:Nope"
+    assert a.check()
+
+
+def test_resolve_pose():
+    assert resolve_pose("Open_Palm", 0.9, OTHER) == (OPEN, True)
+    assert resolve_pose("ILoveYou", 0.8, OTHER) == (LOVE_YOU, True)
+    assert resolve_pose("Closed_Fist", 0.9, OPEN) == (OTHER, True)       # model wins over the fallback
+    assert resolve_pose("None", 0.9, OPEN) == (OPEN, False)              # blurry: fallback, not sure
+    assert resolve_pose("Thumb_Up", 0.3, THUMBS_UP) == (OTHER, False)    # holds need the model
+
+
+def test_swipe_needs_a_clearly_shown_hand_first():
+    """Hand drifting by with only unsure / fallback readings: no swipe."""
+    d = SwipeDetector(Config())
+    out, t = [], 0.0
+    for x, y in [(0.2, 0.5)] * 9 + line(0.2, 0.5, 0.8, 0.5, 0.3):
+        r = d.update(t, x, y, OPEN, sure=False)
+        out += [r] if r else []
+        t += 1 / FPS
+    assert out == [] and "open hand" in d.reason
+
+
+def test_unsure_thumbs_up_does_not_open_apps():
+    d = SwipeDetector(Config())
+    out, t = [], 0.0
+    for _ in range(45):
+        r = d.update(t, 0.5, 0.5, THUMBS_UP, sure=False)
+        out += [r] if r else []
+        t += 1 / FPS
+    assert out == []

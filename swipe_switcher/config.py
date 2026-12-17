@@ -1,0 +1,88 @@
+"""Settings with defaults, stored as JSON in the user's config folder."""
+
+import dataclasses
+import json
+import os
+import sys
+
+
+@dataclasses.dataclass
+class Config:
+    version: int = 4                  # bump when defaults change: older files are replaced
+    camera: int = 0
+    frame_width: int = 640
+    frame_height: int = 480
+    fps: int = 30
+    process_width: int = 480          # hand model runs on a frame this wide (smaller = faster)
+    swipe_distance: float = 0.20      # left/right: hand travels this share of the frame width...
+    swipe_distance_vertical: float = 0.20  # up/down: this share of the frame height...
+    swipe_time: float = 0.60          # ...within this many seconds
+    max_cross_ratio: float = 0.6      # sideways drift may be at most 60% of the swipe distance
+    settle_time: float = 0.15         # hand must be in view this long before a swipe counts
+    cooldown: float = 0.5             # seconds between two swipes
+    return_window: float = 2.0        # after a swipe, the opposite direction is treated as "hand coming back"...
+    return_distance_factor: float = 1.5  # ...and only counts if the hand paused first and moves 1.5x as far
+    still_speed: float = 0.25         # hand moving slower than this (picture widths per second) = still
+    rest_time: float = 0.3            # pause this long to "re-arm" after a swipe
+    engage_frames: int = 3            # open hand / V sign recognised this many frames in a row...
+    engage_window: float = 1.2        # ...allows swipes for this long (shows you mean it)
+    min_gesture_score: float = 0.5    # how sure the hand-shape model must be
+    hold_time: float = 0.5            # hold thumbs up / "I love you" sign this long to pop up its app
+    min_hand_size: float = 0.12       # ignore hands smaller than this share of the picture (people far away)
+    require_open_palm: bool = True    # only count swipes made with an open hand (or a V sign for tabs)
+    pose_ratio: float = 0.35          # share of the swipe's frames that must show that hand shape
+    lost_grace: float = 0.3           # tracker may lose the hand this long mid-swipe (motion blur)
+    hold_alt_for: float = 1.0         # keep Alt down this long after a swipe, to chain swipes
+    idle_after: float = 5.0           # no hand this long -> check the camera less often
+    idle_fps: int = 8
+    # Linux only: override the desktop's shortcuts, e.g. "super+d", "ctrl+alt+d", "super+up". Empty = auto.
+    show_desktop_keys: str = ""
+    maximize_keys: str = ""
+    # what each gesture does. Actions: next_window, prev_window, next_tab, prev_tab, minimize_all,
+    # restore_all, app:<name from "apps">, keys:<combo e.g. ctrl+shift+t>, none
+    gestures: dict = dataclasses.field(default_factory=lambda: {
+        "right": "next_window", "left": "prev_window",
+        "down": "minimize_all", "up": "restore_all",
+        "tab_right": "next_tab", "tab_left": "prev_tab",
+        "thumbs_up": "app:VS Code", "love_you": "app:Chrome",
+    })
+    # apps that gestures can bring to the front (maximised).
+    # "title": part of its window title (Windows, Linux X11). "slot": its place in the taskbar / dock,
+    # used on Linux Wayland (Super+slot), so pin the app there in that position.
+    apps: dict = dataclasses.field(default_factory=lambda: {
+        "VS Code": {"title": "Visual Studio Code", "slot": 1},
+        "Chrome": {"title": "Google Chrome", "slot": 2},
+    })
+
+
+def config_path():
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA", os.path.expanduser("~"))
+        return os.path.join(base, "SwipeSwitcher", "config.json")
+    base = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    return os.path.join(base, "swipe-switcher", "config.json")
+
+
+def load():
+    path = config_path()
+    cfg = Config()
+    data = None
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if data.get("version", 1) >= Config.version:
+                known = {f.name for f in dataclasses.fields(Config)}
+                cfg = Config(**{k: v for k, v in data.items() if k in known})
+            else:
+                data = None  # old defaults: replace the file
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            print(f"Config file ignored ({e}): {path}")
+    if data is None:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(dataclasses.asdict(cfg), f, indent=2)
+        except OSError:
+            pass
+    return cfg
