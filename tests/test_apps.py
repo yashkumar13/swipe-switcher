@@ -32,7 +32,7 @@ def test_v4_config_drops_slots(tmp_path, monkeypatch):
         "VS Code": {"title": "Visual Studio Code", "slot": 1},
         "Chrome": {"title": "Google Chrome", "slot": 2}}}))
     cfg = config.load()
-    assert cfg.version == 7 and cfg.cooldown == 0.9
+    assert cfg.version == 8 and cfg.cooldown == 0.9
     assert cfg.apps["Chrome"] == {"title": "Google Chrome", "program": "chrome"}
     assert cfg.apps["VS Code"] == {"title": "Visual Studio Code", "program": "code"}
 
@@ -99,3 +99,12 @@ def test_v5_config_gets_brave(tmp_path, monkeypatch):
                                 "apps": {"Chrome": {"title": "Google Chrome", "program": "chrome"}}}))
     cfg = config.load()
     assert cfg.apps["Brave"]["program"] == "brave" and cfg.gestures["love_you"] == "app:Chrome"
+
+
+def test_v7_config_moves_lock_to_fist(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config, "config_path", lambda: str(path))
+    path.write_text(json.dumps({"version": 7, "gestures": {"thumbs_down": "lock_screen", "love_you": "app:Brave"}}))
+    cfg = config.load()
+    assert cfg.gestures["fist"] == "lock_screen" and cfg.gestures["thumbs_down"] == "none"
+    assert cfg.gestures["love_you"] == "app:Brave"

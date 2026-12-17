@@ -25,7 +25,7 @@ HOW TO USE
     down  = minimise all     up   = bring all windows back
 - V sign + swipe right / left = next / previous browser tab.
 - Hold THUMBS UP for half a second = VS Code.  Hold "I LOVE YOU" sign (thumb+index+pinky) = Chrome.
-- Hold THUMBS DOWN for one second = lock the computer (like Windows+L).
+- Hold a CLOSED FIST (knuckles to the camera) for one second = lock the computer (like Windows+L).
 - Going the other way right after a swipe? Pause first, or close your hand while bringing it back.
 - PAUSE button stops it.
 

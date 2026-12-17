@@ -237,7 +237,8 @@ def test_actions_mapping():
 def test_resolve_pose():
     assert resolve_pose("Open_Palm", 0.9, OTHER) == (OPEN, True)
     assert resolve_pose("ILoveYou", 0.8, OTHER) == (LOVE_YOU, True)
-    assert resolve_pose("Closed_Fist", 0.9, OPEN) == (OTHER, True)       # model wins over the fallback
+    assert resolve_pose("Pointing_Up", 0.9, OPEN) == (OTHER, True)       # model wins over the fallback
+    assert resolve_pose("Closed_Fist", 0.9, OPEN) == ("fist", True)
     assert resolve_pose("None", 0.9, OPEN) == (OPEN, False)              # blurry: fallback, not sure
     assert resolve_pose("Thumb_Up", 0.3, THUMBS_UP) == (OTHER, False)    # holds need the model
 
@@ -272,7 +273,7 @@ def test_thumbs_down_needs_a_full_second():
     assert feed(d, [(0.5, 0.5)] * 45, pose=THUMBS_DOWN, hold=0.0) == [THUMBS_DOWN]  # 1.5 s: once
 
 
-def test_thumbs_down_locks_on_linux(monkeypatch):
+def test_fist_locks_on_linux(monkeypatch):
     import subprocess
     from swipe_switcher import actions as act
     ran = []
@@ -287,5 +288,42 @@ def test_thumbs_down_locks_on_linux(monkeypatch):
         def up(self, k): pass
     k = K()
     a = act.Actions(Config(), k, "x11", log=lambda *_: None)
-    assert a.handle("thumbs_down") == "lock_screen"
+    assert a.handle("thumbs_down") == "none"     # lock moved to the fist
+    assert a.handle("fist") == "lock_screen"
     assert ["loginctl", "lock-session"] in ran and k.pressed == []
+
+
+class P:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+
+def fake_hand(thumb):
+    """Front-on fist: wrist low, knuckles at y=0.40. thumb: 'up', 'down' or 'across' the knuckles."""
+    lm = [P(0.5, 0.6)] + [P(0.5, 0.5)] * 20
+    for i, x in zip((5, 9, 13, 17), (0.44, 0.48, 0.52, 0.56)):
+        lm[i] = P(x, 0.40)
+    lm[9] = P(0.48, 0.40)
+    lm[2], lm[3], lm[4] = {"up": (P(0.40, 0.48), P(0.39, 0.38), P(0.38, 0.28)),
+                           "down": (P(0.40, 0.50), P(0.40, 0.60), P(0.40, 0.70)),
+                           "across": (P(0.40, 0.50), P(0.43, 0.46), P(0.47, 0.44))}[thumb]
+    return lm
+
+
+def test_fist_labelled_thumbs_up_does_not_open_apps():
+    from swipe_switcher.gestures import FIST
+    assert resolve_pose("Thumb_Up", 0.9, OTHER, lm=fake_hand("up")) == (THUMBS_UP, True)
+    pose, sure = resolve_pose("Thumb_Up", 0.9, OTHER, lm=fake_hand("across"))
+    assert pose != THUMBS_UP and not sure
+    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("up")) == (OTHER, False)  # not sure enough
+    assert resolve_pose("Closed_Fist", 0.8, OTHER) == (FIST, True)
+
+
+def test_fist_hold_locks_but_not_right_after_a_swipe():
+    from swipe_switcher.gestures import FIST
+    d = SwipeDetector(Config())
+    assert feed(d, [(0.5, 0.5)] * 45, pose=FIST, hold=0.0) == [FIST]
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.2, 0.5, 0.8, 0.5, 0.25))                                  # swipe right
+    out += feed(d, line(0.8, 0.5, 0.5, 0.5, 0.2) + [(0.5, 0.5)] * 30, pose=FIST, hold=0.0, start=0.6)
+    assert out == [RIGHT]                                                           # closed hand back + still: no lock

@@ -1,8 +1,9 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.1:** 👎 thumbs down held for 1 second locks the computer, like Windows+L (Windows and Linux).
-Change it in Gestures like any other.
+**New in 0.5.2:** ✊ closed fist (knuckles to the camera) held for 1 second locks the computer, like Windows+L.
+It never fires right after a swipe, when the closed hand is just coming back. Thumbs up is stricter: the thumb must
+really point up, so a fist no longer opens VS Code. 👎 thumbs down is free to assign in Gestures.
 
 **0.5.0:** real installers (Windows setup wizard with Start-menu + desktop shortcuts and an uninstaller;
 a .deb for Linux that also sets up key access on Wayland), in-app updates ("Update now"), and a proper app icon.

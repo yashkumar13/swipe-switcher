@@ -64,7 +64,7 @@ class HandTracker:
         label, score = None, 0.0
         if i < len(res.gestures) and res.gestures[i]:
             label, score = res.gestures[i][0].category_name, res.gestures[i][0].score
-        pose, sure = resolve_pose(label, score, hand_pose(lm), min_score)
+        pose, sure = resolve_pose(label, score, hand_pose(lm), min_score, lm)
         return lm, pose, sure
 
     def close(self):

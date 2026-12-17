@@ -5,7 +5,8 @@ Swipes (hand shape held before and during the move):
   V sign     -> TAB_RIGHT / TAB_LEFT
 Holds (shape held still for a moment, recognised by the trained model):
   thumbs up  -> THUMBS_UP     "I love you" sign (thumb + index + pinky) -> LOVE_YOU
-  thumbs down -> THUMBS_DOWN (held twice as long: it locks the screen by default)
+  thumbs down -> THUMBS_DOWN   closed fist, knuckles to the camera -> FIST (held twice as long: it locks
+  the screen by default, and never right after a swipe, when a closed hand is just coming back)
 What each gesture does is set in the config ("gestures"), see actions.py.
 """
 
@@ -20,27 +21,46 @@ PALM = (0, 5, 9, 13, 17)                          # wrist + finger bases
 RIGHT, LEFT, UP, DOWN = "right", "left", "up", "down"
 TAB_RIGHT, TAB_LEFT = "tab_right", "tab_left"
 OPEN, TWO, THUMBS_UP, LOVE_YOU, OTHER = "open", "two", "thumbs_up", "love_you", "other"
-THUMBS_DOWN = "thumbs_down"
-HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN)
-LONG_HOLD = (THUMBS_DOWN,)  # need 2x hold_time: harder to do by accident
+THUMBS_DOWN, FIST = "thumbs_down", "fist"
+HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN, FIST)
+LONG_HOLD = (THUMBS_DOWN, FIST)  # need 2x hold_time: harder to do by accident
+HOLD_MIN_SCORE = 0.65            # hold signs fire actions while still: the model must be sure
+FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand coming back, not a lock
 SWIPE_POSES = (OPEN, TWO)
 
 # MediaPipe Gesture Recognizer labels -> our hand shapes
-MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN}
+MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN, "Closed_Fist": FIST}
 
 
-def resolve_pose(label, score, fallback, min_score=0.5):
+def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
     """Combine the trained model's label with the finger-position fallback -> (pose, sure).
 
     The model is trusted when confident. Fast swipes blur and the model often says "None" then,
     so the fallback may still say open / V sign (good enough mid-swipe), but never a hold sign.
+    Hold signs need a surer model, and a thumbs up / down must really have the thumb pointing
+    up / down: a fist with the thumb across the knuckles is sometimes labelled "Thumb_Up".
     """
     if label and score >= min_score:
         if label in MODEL_LABELS:
-            return MODEL_LABELS[label], True
+            pose = MODEL_LABELS[label]
+            if pose in HOLD_POSES and score < HOLD_MIN_SCORE:
+                return OTHER, False
+            if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
+                return (FIST if pose == THUMBS_UP else OTHER), False
+            return pose, True
         if label != "None":
-            return OTHER, True  # fist, pointing, thumb down: clearly not a gesture hand
+            return OTHER, True  # pointing etc.: clearly not a gesture hand
     return (fallback if fallback in SWIPE_POSES else OTHER), False
+
+
+def thumb_points(lm, up):
+    """Thumb clearly sticking up (or down): tip beyond its own joints and well past the knuckles."""
+    palm = _d(lm[WRIST], lm[MIDDLE_BASE]) or 1e-6
+    tip, ip, mcp = lm[THUMB_TIP].y, lm[3].y, lm[2].y
+    s = -1 if up else 1  # image y grows downwards
+    knuckles = min(lm[i].y for i in (5, 9, 13, 17)) if up else max(lm[i].y for i in (5, 9, 13, 17))
+    return (s * (tip - ip) > 0 and s * (ip - mcp) > 0
+            and s * (tip - knuckles) > 0.25 * palm)
 
 
 def palm_center(lm):
@@ -156,6 +176,9 @@ class GestureDetector:
         if pose not in HOLD_POSES or self.hold_fired or speed > c.still_speed * 2:
             if speed > c.still_speed * 2:
                 self.hold_since = t
+            return None
+        if pose == FIST and t - self.last_swipe_t < FIST_AFTER_SWIPE:
+            self.hold_since = t  # closing the hand to bring it back after a swipe: not a lock
             return None
         if t - self.hold_since >= c.hold_time * (2 if pose in LONG_HOLD else 1):
             self.hold_fired = True

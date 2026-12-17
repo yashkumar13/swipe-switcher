@@ -37,7 +37,7 @@ The first start downloads the hand model (~8 MB); after that it runs offline. Fu
 | ✌️ V sign | swipe → / ← | next / previous tab (Chrome, Edge, Firefox, VS Code…) |
 | 👍 thumbs up | hold still ½ s | VS Code to the front, maximised |
 | 🤟 "I love you" (thumb + index + pinky) | hold still ½ s | Chrome to the front, maximised |
-| 👎 thumbs down | hold still 1 s | lock the computer (like Windows+L) |
+| ✊ closed fist, knuckles to the camera | hold still 1 s | lock the computer (like Windows+L) |
 
 **How to swipe:** show your open hand to the camera for a moment, then make one quick, straight move across about
 a fifth of the picture. To go again the other way, pause first, or close your hand while bringing it back.
@@ -90,7 +90,7 @@ created on first run. Edit `"gestures"`:
   "right": "next_window", "left": "prev_window",
   "down": "minimize_all", "up": "restore_all",
   "tab_right": "next_tab", "tab_left": "prev_tab",
-  "thumbs_up": "app:VS Code", "love_you": "app:Chrome", "thumbs_down": "lock_screen"
+  "thumbs_up": "app:VS Code", "love_you": "app:Chrome", "fist": "lock_screen", "thumbs_down": "none"
 },
 "apps": {
   "VS Code": {"title": "Visual Studio Code", "program": "code"},

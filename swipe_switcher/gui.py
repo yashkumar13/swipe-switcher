@@ -33,7 +33,8 @@ GESTURES = [  # (config key, emoji, title, how, tint)
     ("tab_left", "✌️", "V sign → left", "Two fingers", "#f59e0b"),
     ("thumbs_up", "👍", "Thumbs up", "Hold ½ second", "#ec4899"),
     ("love_you", "🤟", "Love-you sign", "Hold ½ second", "#06b6d4"),
-    ("thumbs_down", "👎", "Thumbs down", "Hold 1 second", "#ef4444"),
+    ("fist", "✊", "Closed fist", "Knuckles to camera, hold 1 s", "#ef4444"),
+    ("thumbs_down", "👎", "Thumbs down", "Hold 1 second", "#94a3b8"),
 ]
 ACTION_NAMES = {
     "next_window": "Next window", "prev_window": "Previous window",
