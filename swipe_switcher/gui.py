@@ -584,19 +584,20 @@ class Window(QMainWindow):
         v.addLayout(self.apps_box)
         add = QPushButton("＋  Add an app")
         add.setCursor(Qt.PointingHandCursor)
-        add.clicked.connect(lambda: self._add_app_row("", "", 0))
+        add.clicked.connect(lambda: self._add_app_row("", "", "", 0))
         v.addWidget(add, alignment=Qt.AlignLeft)
         tip = Card(pad=16)
         tip.lay.addWidget(label("💡  <b>Window title</b>: a word from the app's window title, e.g. “Visual Studio "
-                                "Code”, “Google Chrome”, “Spotify”.<br><b>Dock slot</b>: the app's position in "
-                                "your taskbar / dock (1 = first). Used on Linux Wayland, where windows can't be "
-                                "found by title.", "muted", wrap=True))
+                                "Code”, “Google Chrome”, “Spotify”.<br><b>Program</b>: how to start it when it "
+                                "isn't open: a name like <i>chrome</i>, <i>code</i>, <i>spotify</i>, or the full "
+                                "path to the app.<br><b>Dock slot</b> (Linux Wayland only, optional): the app's "
+                                "place in your dock, used when it's already open.", "muted", wrap=True))
         v.addWidget(tip)
         v.addStretch()
         self.app_rows = []
         return page
 
-    def _add_app_row(self, name, title, slot):
+    def _add_app_row(self, name, title, program, slot):
         card = Card(pad=14, spacing=8)
         h = QHBoxLayout()
         h.setSpacing(10)
@@ -606,6 +607,7 @@ class Window(QMainWindow):
         icon.setStyleSheet(f"font-size: 18px; border-radius: 12px; background: {ELEVATED};")
         n = QLineEdit(name, placeholderText="Name (e.g. Spotify)")
         t = QLineEdit(title, placeholderText="Window title contains…")
+        p = QLineEdit(program, placeholderText="Program (e.g. chrome)")
         s = QSpinBox(minimum=0, maximum=9)
         s.setValue(int(slot or 0))
         s.setPrefix("Slot ")
@@ -617,10 +619,12 @@ class Window(QMainWindow):
         h.addWidget(icon)
         h.addWidget(n, 2)
         h.addWidget(t, 3)
+        h.addWidget(p, 2)
         h.addWidget(s)
+        s.setVisible(sys.platform != "win32")
         h.addWidget(rm)
         card.lay.addLayout(h)
-        row = (card, n, t, s)
+        row = (card, n, t, p, s)
         self.app_rows.append(row)
         rm.clicked.connect(lambda: (self.app_rows.remove(row), card.deleteLater()))
         self.apps_box.addWidget(card)
@@ -742,7 +746,8 @@ class Window(QMainWindow):
             "press keys. Click <b>Fix now</b> and type your password. One time only.<br>"
             "• <b>GNOME</b>: “minimise all” needs a <i>Hide all normal windows</i> shortcut: Settings → Keyboard → "
             "Shortcuts → Navigation → Super+D.<br>"
-            "• <b>App gestures on Wayland</b>: pin the apps to your dock in the order of their slot.", "muted",
+            "• <b>App gestures</b>: on X11 install <i>wmctrl</i> so open windows are found and maximised. On Wayland "
+            "the app is started or focused through its program.", "muted",
             wrap=True))
         v.addWidget(linux)
         v.addStretch()
@@ -775,7 +780,7 @@ class Window(QMainWindow):
         return ACTION_NAMES.get(action, action)
 
     def _app_names(self):
-        return [n.text().strip() for _, n, _, _ in self.app_rows if n.text().strip()]
+        return [n.text().strip() for _, n, *_ in self.app_rows if n.text().strip()]
 
     def _refresh_action_choices(self):
         names = self._app_names()
@@ -802,7 +807,7 @@ class Window(QMainWindow):
             card.deleteLater()
         self.app_rows.clear()
         for name, a in c.apps.items():
-            self._add_app_row(name, a.get("title", ""), a.get("slot", 0))
+            self._add_app_row(name, a.get("title", ""), a.get("program", ""), a.get("slot", 0))
         for combo in self.combos.values():
             combo.clear()
         self._refresh_action_choices()
@@ -826,10 +831,12 @@ class Window(QMainWindow):
     def _form_to_config(self):
         c = copy.deepcopy(self.cfg)
         apps = {}
-        for _, n, t, s in self.app_rows:
+        for _, n, t, p, s in self.app_rows:
             name = n.text().strip()
             if name:
                 entry = {"title": t.text().strip() or name}
+                if p.text().strip():
+                    entry["program"] = p.text().strip()
                 if s.value():
                     entry["slot"] = s.value()
                 apps[name] = entry

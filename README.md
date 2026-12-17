@@ -88,14 +88,15 @@ created on first run. Edit `"gestures"`:
   "thumbs_up": "app:VS Code", "love_you": "app:Chrome"
 },
 "apps": {
-  "VS Code": {"title": "Visual Studio Code", "slot": 1},
-  "Chrome":  {"title": "Google Chrome", "slot": 2}
+  "VS Code": {"title": "Visual Studio Code", "program": "code"},
+  "Chrome":  {"title": "Google Chrome", "program": "chrome"}
 }
 ```
 Actions: `next_window`, `prev_window`, `next_tab`, `prev_tab`, `minimize_all`, `restore_all`,
 `app:<name in apps>`, `keys:<any shortcut, e.g. ctrl+shift+t>`, `none`.
-Apps: `title` is part of the window title (Windows, X11); `slot` is the app's position in the taskbar / dock
-(used on Wayland).
+Apps: `title` is part of the window title; `program` is how to start the app when it isn't open (`chrome`, `code`,
+`spotify` or a full path). The open window is found by its program or title and maximised. `slot` (optional, Linux
+Wayland only) is its dock position, used when it's already running.
 
 Tuning: `swipe_distance` (0.20 of the picture), `swipe_time` (0.6 s), `hold_time` (0.5 s), `engage_frames` (3),
 `min_hand_size` (0.12), `min_gesture_score` (0.5).

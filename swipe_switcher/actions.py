@@ -4,7 +4,7 @@ Actions:
   next_window / prev_window   Alt+Tab / Alt+Shift+Tab (quick swipes in a row keep Alt held)
   next_tab / prev_tab         Ctrl+Tab / Ctrl+Shift+Tab
   minimize_all / restore_all  hide every window / bring them all back
-  app:<name>                  bring that app (from "apps") to the front, maximised
+  app:<name>                  bring that app (from "apps") to the front, maximised; start it if needed
   keys:<combo>                press any shortcut, e.g. keys:ctrl+shift+t
   none                        do nothing
 """
@@ -13,8 +13,9 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
+
+from .apps import AppFocus
 
 # Linux desktops: (show desktop, maximise window). GNOME is read from its settings instead.
 DESKTOP_KEYS = {
@@ -61,6 +62,7 @@ class Actions:
             self.show_keys, self.max_keys = self._linux_keys()
         else:
             self.show_keys, self.max_keys = "super+d", "super+up"
+        self.focus = AppFocus(kind, keys, self.max_keys, log)
 
     # ---- setup -------------------------------------------------------------
     def _linux_keys(self):
@@ -173,20 +175,8 @@ class Actions:
         self.log(f"Bring up {name}")
         if not self.keys:
             return
-        title, slot = app.get("title", name), app.get("slot")
-        if self.kind == "windows" and _win_focus(title, self.keys):
-            pass
-        elif self.wmctrl and subprocess.run(["wmctrl", "-a", title], check=False).returncode == 0:
-            subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"], check=False)
-        elif slot:
-            # taskbar / dock position: Super+N opens that app or brings its window forward
-            self.keys.combo(f"super+{slot}")
-            time.sleep(0.25)
-            self.keys.combo(self.max_keys)
-        else:
-            self.log(f"   couldn't find a window titled '{title}' and no dock slot is set")
-            return
-        self.minimized = False
+        if self.focus.bring(name, app):
+            self.minimized = False
 
     def _let_go_alt(self):
         if self.alt_held:
@@ -204,33 +194,3 @@ class Actions:
         else:
             self.keys.combo(self.show_keys)  # Linux show-desktop shortcuts toggle too
 
-
-def _win_focus(title_part, keys):
-    """Windows: find a visible window whose title contains title_part, maximise it, bring it to the front."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.windll.user32
-    found = []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _):
-        if user32.IsWindowVisible(hwnd):
-            n = user32.GetWindowTextLengthW(hwnd)
-            if n:
-                buf = ctypes.create_unicode_buffer(n + 1)
-                user32.GetWindowTextW(hwnd, buf, n + 1)
-                if title_part.lower() in buf.value.lower():
-                    found.append(hwnd)
-                    return False
-        return True
-
-    user32.EnumWindows(each, 0)
-    if not found:
-        return False
-    hwnd = found[0]
-    keys.combo("alt")  # Windows only lets the app that last had input change the front window
-    user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE (also restores a minimised window)
-    user32.SetForegroundWindow(hwnd)
-    return True

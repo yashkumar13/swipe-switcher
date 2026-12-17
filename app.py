@@ -11,6 +11,13 @@ def selftest():
     t.find(np.zeros((270, 480, 3), np.uint8), 0)
     t.close()
     import os
+    from swipe_switcher import apps
+    # exercises the Windows window lookup (ctypes) and program finding on the build machine
+    wins = apps.win_windows()
+    print(f"windows found: {len(wins)}")
+    for name, cfg in (("Chrome", {"title": "Google Chrome", "program": "chrome"}),
+                      ("VS Code", {"title": "Visual Studio Code", "program": "code"})):
+        print(f"{name}: {apps.find_program(apps.profile(name, cfg), cfg)}")
     for var in ("QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_PATH"):
         os.environ.pop(var, None)
     from PySide6.QtWidgets import QApplication

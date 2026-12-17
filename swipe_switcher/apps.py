@@ -1,0 +1,349 @@
+"""Bring an app to the front, maximised, or start it if it isn't running.
+
+An app in the config looks like {"title": "Google Chrome", "program": "chrome", "slot": 0}.
+  title    part of its window title
+  program  how to start it (a name like "chrome" / "code", or a full path)
+  slot     optional taskbar / dock position, only used on Linux Wayland when the app is
+           already running (there is no way to find a window there). 0 = don't use.
+
+Windows: the window is found by its program (chrome.exe, Code.exe...) or title, then
+maximised and focused. Not running -> started, then maximised once its window shows up.
+Linux X11 (wmctrl): the same, by window class or title.
+Linux Wayland: starts the program (VS Code / Chrome then focus their open window or open a
+new one), or presses Super+slot when a slot is set and the app is running.
+"""
+
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+# well-known apps: matched by the config name, title or program
+KNOWN = {
+    "chrome": {
+        "match": ("chrome", "google chrome"),
+        "procs": ("chrome.exe", "chrome", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"),
+        "classes": ("google-chrome", "chromium"),
+        "win": [r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+                r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+                r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"],
+        "linux": ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],
+        "flatpak": "com.google.Chrome",
+    },
+    "code": {
+        "match": ("vs code", "vscode", "code", "visual studio code"),
+        "procs": ("code.exe", "code"),
+        "classes": ("code",),
+        "win": [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe",
+                r"%ProgramFiles%\Microsoft VS Code\Code.exe",
+                r"%ProgramFiles(x86)%\Microsoft VS Code\Code.exe"],
+        "linux": ["code"],
+        "flatpak": "com.visualstudio.code",
+    },
+}
+
+
+def profile(name, app):
+    """The KNOWN entry for this app, or a plain one built from its config."""
+    keys = {name.lower().strip(), str(app.get("program", "")).lower().strip(),
+            str(app.get("title", "")).lower().strip()}
+    for p in KNOWN.values():
+        if keys & set(p["match"]):
+            return p
+    prog = str(app.get("program", "")).strip()
+    base = os.path.basename(prog).lower()
+    procs = (base, base + ".exe") if base and not base.endswith(".exe") else ((base,) if base else ())
+    return {"procs": procs, "classes": (base.replace(".exe", ""),) if base else (),
+            "win": [prog] if prog else [], "linux": [prog] if prog else [], "flatpak": None}
+
+
+class AppFocus:
+    def __init__(self, kind, keys, max_keys, log=print):
+        self.kind = kind
+        self.keys = keys
+        self.max_keys = max_keys
+        self.log = log
+        self.wmctrl = kind == "x11" and shutil.which("wmctrl") is not None
+
+    def bring(self, name, app):
+        title = app.get("title") or name
+        p = profile(name, app)
+        if self.kind == "windows":
+            hwnd = win_find(title, p["procs"])
+            if hwnd:
+                win_focus(hwnd, self.keys)
+                return "focused"
+            if self._start(p, app):
+                threading.Thread(target=self._wait_win, args=(title, p), daemon=True).start()
+                return "started"
+        elif self.wmctrl:
+            wid = x11_find(title, p["classes"])
+            if wid:
+                x11_focus(wid)
+                return "focused"
+            if self._start(p, app):
+                threading.Thread(target=self._wait_x11, args=(title, p), daemon=True).start()
+                return "started"
+        else:
+            slot = int(app.get("slot") or 0)
+            if slot and self.keys and running(p["procs"]):
+                self.keys.combo(f"super+{slot}")
+                time.sleep(0.25)
+                self.keys.combo(self.max_keys)
+                return "focused"
+            if self._start(p, app):
+                return "started"
+        self.log(f"   couldn't find or start {name}: set its program in the Apps page")
+        return None
+
+    # ---- starting ----------------------------------------------------------
+    def _start(self, p, app):
+        cmd = find_program(p, app)
+        if not cmd:
+            return False
+        try:
+            if sys.platform == "win32":
+                flags = 0x00000008 | 0x08000000  # DETACHED_PROCESS | CREATE_NO_WINDOW
+                subprocess.Popen(cmd, creationflags=flags, close_fds=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(cmd, start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.log(f"   starting {os.path.basename(cmd[0]) if cmd[0] != 'flatpak' else cmd[-1]}")
+            return True
+        except OSError as e:
+            self.log(f"   couldn't start {cmd[0]}: {e}")
+            return False
+
+    def _wait_win(self, title, p, timeout=12.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            hwnd = win_find(title, p["procs"])
+            if hwnd:
+                time.sleep(0.4)  # let it finish drawing
+                win_focus(hwnd, self.keys)
+                return
+
+    def _wait_x11(self, title, p, timeout=12.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            wid = x11_find(title, p["classes"])
+            if wid:
+                time.sleep(0.4)
+                x11_focus(wid)
+                return
+
+
+def find_program(p, app):
+    """The command line to start the app, or None."""
+    prog = str(app.get("program", "")).strip()
+    if sys.platform == "win32":
+        cands = ([prog] if prog else []) + list(p.get("win", []))
+        for c in cands:
+            path = os.path.expandvars(c)
+            if os.path.isfile(path):
+                return [path]
+        for c in cands:
+            if not c or os.sep in c or "/" in c:
+                continue
+            exe = c if c.lower().endswith(".exe") else c + ".exe"
+            path = _app_path(exe)
+            if path:
+                return [path]
+            found = shutil.which(c)
+            if found:
+                if found.lower().endswith((".cmd", ".bat")):
+                    # e.g. VS Code's bin\code.cmd -> ..\Code.exe, so no console window flashes up
+                    near = glob.glob(os.path.join(os.path.dirname(os.path.dirname(found)), "*.exe"))
+                    near = [n for n in near if os.path.basename(n).lower() == exe.lower()]
+                    if near:
+                        return [near[0]]
+                return [found]
+        return None
+    for c in ([prog] if prog else []) + list(p.get("linux", [])):
+        found = shutil.which(os.path.expanduser(c)) if c else None
+        if found:
+            return [found]
+    if p.get("flatpak") and shutil.which("flatpak"):
+        try:
+            ok = subprocess.run(["flatpak", "info", p["flatpak"]], capture_output=True, timeout=3).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if ok:
+            return ["flatpak", "run", p["flatpak"]]
+    return None
+
+
+def _app_path(exe):
+    """Windows "App Paths" registry entry (how Win+R finds chrome.exe)."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + exe
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                path = os.path.expandvars(winreg.QueryValue(k, None).strip('"'))
+                if os.path.isfile(path):
+                    return path
+        except OSError:
+            pass
+    return None
+
+
+def running(procs):
+    """Linux: is a process with one of these names running?"""
+    names = {p.lower() for p in procs if p}
+    try:
+        for pid in os.listdir("/proc"):
+            if pid.isdigit():
+                try:
+                    with open(f"/proc/{pid}/comm") as f:
+                        if f.read().strip().lower() in names:
+                            return True
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return False
+
+
+# ---- Windows -------------------------------------------------------------
+_w = None
+
+
+def _win():
+    """ctypes functions with proper 64-bit handle types."""
+    global _w
+    if _w is None:
+        import ctypes
+        from ctypes import wintypes as wt
+        u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+        try:
+            dwm = ctypes.WinDLL("dwmapi")
+        except OSError:
+            dwm = None
+        enum_proc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        u.EnumWindows.argtypes = [enum_proc, wt.LPARAM]
+        for f in ("IsWindowVisible", "GetWindowTextLengthW", "IsIconic", "SetForegroundWindow", "BringWindowToTop"):
+            getattr(u, f).argtypes = [wt.HWND]
+        u.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+        u.GetWindow.argtypes = [wt.HWND, wt.UINT]
+        u.GetWindow.restype = wt.HWND
+        u.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
+        u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+        u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+        k.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        k.OpenProcess.restype = wt.HANDLE
+        k.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
+        k.CloseHandle.argtypes = [wt.HANDLE]
+        if dwm:
+            dwm.DwmGetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.POINTER(ctypes.c_int), wt.DWORD]
+        _w = (ctypes, wt, u, k, dwm, enum_proc)
+    return _w
+
+
+def _proc_name(hwnd):
+    ctypes, wt, u, k, *_ = _win()
+    pid = wt.DWORD()
+    u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    h = k.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wt.DWORD(1024)
+        if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return os.path.basename(buf.value).lower()
+        return ""
+    finally:
+        k.CloseHandle(h)
+
+
+def win_windows():
+    """Real app windows, front to back: (hwnd, title, exe name)."""
+    if sys.platform != "win32":
+        return []
+    ctypes, wt, u, k, dwm, enum_proc = _win()
+    out = []
+
+    def each(hwnd, _):
+        if not u.IsWindowVisible(hwnd) or u.GetWindow(hwnd, 4):  # GW_OWNER: skip dialogs / popups
+            return True
+        if u.GetWindowLongW(hwnd, -20) & 0x80:  # WS_EX_TOOLWINDOW
+            return True
+        if dwm:
+            cloaked = ctypes.c_int(0)
+            dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED
+            if cloaked.value:
+                return True
+        n = u.GetWindowTextLengthW(hwnd)
+        if not n:
+            return True
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u.GetWindowTextW(hwnd, buf, n + 1)
+        out.append((hwnd, buf.value, _proc_name(hwnd)))
+        return True
+
+    u.EnumWindows(enum_proc(each), 0)
+    return out
+
+
+def win_find(title, procs):
+    wins = win_windows()
+    procs = {p.lower() for p in procs if p}
+    for hwnd, _, exe in wins:  # by program first: titles change (tabs, files)
+        if exe in procs:
+            return hwnd
+    t = title.lower()
+    for hwnd, text, exe in wins:
+        if t and t in text.lower() and exe not in ("swipeswitcher.exe", "explorer.exe"):
+            return hwnd
+    return None
+
+
+def win_focus(hwnd, keys):
+    ctypes, wt, u, *_ = _win()
+    if keys:
+        keys.combo("alt")  # Windows only lets the app that last had input change the front window
+    u.ShowWindow(hwnd, 3)  # SW_MAXIMIZE (also restores a minimised window)
+    u.BringWindowToTop(hwnd)
+    u.SetForegroundWindow(hwnd)
+
+
+# ---- Linux X11 -------------------------------------------------------------
+def x11_windows():
+    """[(id, wm_class, title)] from wmctrl -lx."""
+    try:
+        out = subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    wins = []
+    for line in out.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) >= 4:
+            wins.append((parts[0], parts[2].lower(), parts[4] if len(parts) > 4 else ""))
+    return wins
+
+
+def x11_find(title, classes):
+    wins = x11_windows()
+    for wid, cls, _ in wins:
+        if any(c and c in cls.split(".") for c in classes):
+            return wid
+    t = title.lower()
+    for wid, cls, text in wins:
+        if t and t in text.lower() and "swipe" not in cls:
+            return wid
+    return None
+
+
+def x11_focus(wid):
+    subprocess.run(["wmctrl", "-i", "-a", wid], check=False)
+    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"], check=False)

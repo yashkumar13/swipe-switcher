@@ -8,7 +8,7 @@ import sys
 
 @dataclasses.dataclass
 class Config:
-    version: int = 4                  # bump when defaults change: older files are replaced
+    version: int = 5                  # bump when defaults change: older files are replaced
     camera: int = 0
     frame_width: int = 640
     frame_height: int = 480
@@ -46,12 +46,12 @@ class Config:
         "tab_right": "next_tab", "tab_left": "prev_tab",
         "thumbs_up": "app:VS Code", "love_you": "app:Chrome",
     })
-    # apps that gestures can bring to the front (maximised).
-    # "title": part of its window title (Windows, Linux X11). "slot": its place in the taskbar / dock,
-    # used on Linux Wayland (Super+slot), so pin the app there in that position.
+    # apps that gestures can bring to the front (maximised), or start if they aren't running.
+    # "title": part of its window title. "program": how to start it ("chrome", "code" or a full path).
+    # "slot" (optional): its taskbar / dock position, only used on Linux Wayland when it's already open.
     apps: dict = dataclasses.field(default_factory=lambda: {
-        "VS Code": {"title": "Visual Studio Code", "slot": 1},
-        "Chrome": {"title": "Google Chrome", "slot": 2},
+        "VS Code": {"title": "Visual Studio Code", "program": "code"},
+        "Chrome": {"title": "Google Chrome", "program": "chrome"},
     })
 
 
@@ -71,6 +71,8 @@ def load():
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
+            if data.get("version", 1) == 4:
+                data = _from_v4(data)
             if data.get("version", 1) >= Config.version:
                 known = {f.name for f in dataclasses.fields(Config)}
                 cfg = Config(**{k: v for k, v in data.items() if k in known})
@@ -86,6 +88,19 @@ def load():
         except OSError:
             pass
     return cfg
+
+
+def _from_v4(data):
+    """0.4.0 configs: keep the user's settings, but drop the taskbar slots (Win+1/Win+2 opened
+    whatever is pinned there, e.g. Copilot or This PC) and add how to start the two default apps."""
+    starts = {"VS Code": "code", "Chrome": "chrome"}
+    for name, app in (data.get("apps") or {}).items():
+        if isinstance(app, dict):
+            app.pop("slot", None)
+            if name in starts:
+                app.setdefault("program", starts[name])
+    data["version"] = 5
+    return data
 
 
 def save(cfg):
