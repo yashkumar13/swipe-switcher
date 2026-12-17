@@ -10,7 +10,20 @@ def selftest():
     t = HandTracker()
     t.find(np.zeros((270, 480, 3), np.uint8), 0)
     t.close()
-    import PySide6.QtWidgets  # noqa: F401
+    import os
+    for var in ("QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_PATH"):
+        os.environ.pop(var, None)
+    from PySide6.QtWidgets import QApplication
+    from swipe_switcher import gui
+    app = QApplication(sys.argv)
+    gui.load_fonts()
+    w = gui.Window()  # builds every page: catches missing assets / plugins
+    shot = os.environ.get("SWIPE_SELFTEST_SHOT")
+    if shot:
+        w.show()
+        app.processEvents()
+        w.grab().save(shot)
+    w.quit()
     print("selftest OK")
 
 

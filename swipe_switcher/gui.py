@@ -1,28 +1,37 @@
-"""Swipe Switcher app: play / pause, camera preview, gesture settings, tray icon. Windows + Linux (Qt)."""
+"""Swipe Switcher app: play / pause, live camera, gesture settings, tray icon. Windows + Linux (Qt)."""
 
 import copy
+import os
 import sys
 import threading
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFrame,
-                               QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu,
-                               QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QSystemTrayIcon,
-                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import (Property, QEasingCurve, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
+                            Signal)
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase, QIcon, QImage, QLinearGradient,
+                           QPainter, QPainterPath, QPen, QPixmap, QRadialGradient)
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect,
+                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
+                               QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget,
+                               QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import __version__, config, keys, system
 from .engine import Engine, EngineError
 
-GESTURES = [  # (config key, emoji, how)
-    ("right", "✋", "Open hand · swipe right"),
-    ("left", "✋", "Open hand · swipe left"),
-    ("down", "✋", "Open hand · swipe down"),
-    ("up", "✋", "Open hand · swipe up"),
-    ("tab_right", "✌️", "V sign · swipe right"),
-    ("tab_left", "✌️", "V sign · swipe left"),
-    ("thumbs_up", "👍", "Thumbs up · hold ½ s"),
-    ("love_you", "🤟", "Love-you sign · hold ½ s"),
+# ---------------------------------------------------------------- look
+BG, SIDEBAR, SURFACE, ELEVATED, BORDER = "#0d0f14", "#11141b", "#161a23", "#1d2230", "#262c3b"
+TEXT, MUTED, FAINT = "#eef0f6", "#9097a8", "#5d6478"
+ACCENT, ACCENT2 = "#6d6afe", "#a35cff"
+GREEN, RED, AMBER = "#22c55e", "#f43f5e", "#f59e0b"
+
+GESTURES = [  # (config key, emoji, title, how, tint)
+    ("right", "✋", "Swipe right", "Open hand", "#6d6afe"),
+    ("left", "✋", "Swipe left", "Open hand", "#6d6afe"),
+    ("down", "✋", "Swipe down", "Open hand", "#22c55e"),
+    ("up", "✋", "Swipe up", "Open hand", "#22c55e"),
+    ("tab_right", "✌️", "V sign → right", "Two fingers", "#f59e0b"),
+    ("tab_left", "✌️", "V sign → left", "Two fingers", "#f59e0b"),
+    ("thumbs_up", "👍", "Thumbs up", "Hold ½ second", "#ec4899"),
+    ("love_you", "🤟", "Love-you sign", "Hold ½ second", "#06b6d4"),
 ]
 ACTION_NAMES = {
     "next_window": "Next window", "prev_window": "Previous window",
@@ -32,73 +41,298 @@ ACTION_NAMES = {
 }
 KEYS_CHOICE = "keys:"
 
-HELP = """<h3>Before you start</h3>
-<ol>
-<li>Sit about an arm's length from the webcam, in a well-lit room (light = faster, more reliable).</li>
-<li><b>Linux on Wayland</b> (most new Ubuntu / Fedora): press ▶ once. If it asks for permission,
-click <b>Fix now</b> and enter your password. One time only.</li>
-<li><b>GNOME</b>: for “minimise all” you need a <i>Hide all normal windows</i> shortcut
-(Settings → Keyboard → Shortcuts → Navigation, e.g. Super+D).</li>
-<li><b>App gestures on Linux Wayland</b>: pin the apps to your dock in the order of their <i>slot</i>
-(VS Code 1st, Chrome 2nd).</li>
-</ol>
-<h3>How to use</h3>
-<ol>
-<li>Press <b>▶</b>. The status turns green: it's watching.</li>
-<li><b>Swipe:</b> show your open hand for a moment, then one quick, straight move across about a fifth of
-the picture. Want the other way next? Pause first, or close your hand while you bring it back.</li>
-<li><b>Hold signs</b> (👍, 🤟): hold still for half a second.</li>
-<li>Turn on <b>Show camera</b> to see what it sees and why a move didn't count.</li>
-<li>Press <b>⏸</b> to stop. Closing the window keeps it running in the tray (if your desktop has one).</li>
-</ol>
-<h3>Change what gestures do</h3>
-<p>Gestures tab: pick an action for each gesture, then <b>Save</b>. Apps tab: add the apps you want to jump to
-(part of the window title, and the app's position in your taskbar / dock).</p>
+ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets").replace("\\", "/")
+
+STYLE = f"""
+* {{ font-family: "Inter", "Segoe UI", "Noto Sans", sans-serif; font-size: 13px; color: {TEXT}; }}
+QMainWindow, #root {{ background: {BG}; }}
+#sidebar {{ background: {SIDEBAR}; border-right: 1px solid {BORDER}; }}
+#page {{ background: {BG}; }}
+QLabel {{ background: transparent; }}
+QLabel[role="h1"] {{ font-size: 24px; font-weight: 700; }}
+QLabel[role="h2"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="muted"] {{ color: {MUTED}; }}
+QLabel[role="faint"] {{ color: {FAINT}; font-size: 12px; }}
+QLabel[role="brand"] {{ font-size: 16px; font-weight: 700; }}
+#card {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 18px; }}
+#tile {{ background: {ELEVATED}; border: 1px solid {BORDER}; border-radius: 14px; }}
+QPushButton[nav="true"] {{ background: transparent; border: none; border-radius: 12px; padding: 10px 14px;
+    text-align: left; color: {MUTED}; font-weight: 500; font-size: 14px; }}
+QPushButton[nav="true"]:hover {{ background: {SURFACE}; color: {TEXT}; }}
+QPushButton[nav="true"]:checked {{ background: {ELEVATED}; color: {TEXT}; font-weight: 600; }}
+QPushButton {{ background: {ELEVATED}; border: 1px solid {BORDER}; border-radius: 12px; padding: 9px 16px;
+    font-weight: 500; }}
+QPushButton:hover {{ background: #252b3c; border-color: #343c52; }}
+QPushButton[kind="primary"] {{ border: none; color: white; font-weight: 600; padding: 10px 22px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {ACCENT}, stop:1 {ACCENT2}); }}
+QPushButton[kind="primary"]:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #8280ff,
+    stop:1 #b47aff); }}
+QPushButton[kind="ghost"] {{ background: transparent; border: none; color: {MUTED}; padding: 6px 10px; }}
+QPushButton[kind="ghost"]:hover {{ color: {RED}; }}
+QComboBox, QLineEdit, QSpinBox {{ background: {ELEVATED}; border: 1px solid {BORDER}; border-radius: 10px;
+    padding: 8px 12px; selection-background-color: {ACCENT}; }}
+QComboBox:hover, QLineEdit:hover, QSpinBox:hover {{ border-color: #3a4258; }}
+QComboBox:focus, QLineEdit:focus, QSpinBox:focus {{ border-color: {ACCENT}; }}
+QComboBox::drop-down {{ border: none; width: 28px; }}
+QComboBox::down-arrow {{ image: url("{ASSETS}/chevron.svg"); width: 12px; height: 8px; margin-right: 12px; }}
+QComboBox QAbstractItemView {{ background: {ELEVATED}; border: 1px solid {BORDER}; border-radius: 10px;
+    padding: 6px; outline: none; selection-background-color: {ACCENT}; }}
+QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
+QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {ELEVATED}; }}
+QSlider::sub-page:horizontal {{ border-radius: 3px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT}, stop:1 {ACCENT2}); }}
+QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -7px 0; border-radius: 9px; background: white; }}
+QScrollArea {{ border: none; background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px; }}
+QScrollBar::handle:vertical {{ background: {BORDER}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+QToolTip {{ background: {ELEVATED}; border: 1px solid {BORDER}; border-radius: 8px; padding: 6px; }}
+QMenu {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 12px; padding: 6px; }}
+QMenu::item {{ padding: 8px 18px; border-radius: 8px; }}
+QMenu::item:selected {{ background: {ELEVATED}; }}
 """
 
-STYLE = """
-* { font-size: 13px; }
-QMainWindow, QWidget#root { background: #12141a; color: #e8eaf0; }
-QLabel { color: #e8eaf0; }
-QLabel#muted { color: #8b90a0; }
-QLabel#title { font-size: 20px; font-weight: 700; }
-QLabel#status { font-weight: 600; padding: 4px 10px; border-radius: 10px; background: #22252e; }
-QPushButton { background: #262a35; color: #e8eaf0; border: 1px solid #343949; border-radius: 8px;
-              padding: 7px 14px; }
-QPushButton:hover { background: #30354a; }
-QPushButton#primary { background: #4f7cff; border: none; font-weight: 600; }
-QPushButton#primary:hover { background: #6a90ff; }
-QPushButton#play { border-radius: 48px; font-size: 34px; border: none; color: white; }
-QTabWidget::pane { border: 1px solid #2a2e3a; border-radius: 8px; top: -1px; background: #171a21; }
-QTabBar::tab { background: transparent; color: #8b90a0; padding: 8px 14px; }
-QTabBar::tab:selected { color: #e8eaf0; border-bottom: 2px solid #4f7cff; }
-QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox { background: #1f222b; border: 1px solid #343949;
-              border-radius: 6px; padding: 5px 8px; color: #e8eaf0; }
-QComboBox QAbstractItemView { background: #1f222b; color: #e8eaf0; selection-background-color: #4f7cff; }
-QTableWidget { background: #1f222b; gridline-color: #2a2e3a; color: #e8eaf0; border: none; }
-QHeaderView::section { background: #171a21; color: #8b90a0; border: none; padding: 6px; }
-QCheckBox { spacing: 8px; color: #e8eaf0; }
-QFrame#card { background: #171a21; border: 1px solid #2a2e3a; border-radius: 10px; }
-QScrollArea { border: none; background: transparent; }
-QWidget#page { background: #171a21; }
-"""
+
+def load_fonts():
+    if os.path.isdir(ASSETS):
+        for f in os.listdir(ASSETS):
+            if f.endswith(".ttf"):
+                QFontDatabase.addApplicationFont(os.path.join(ASSETS, f))
+
+
+def label(text, role=None, wrap=False):
+    lab = QLabel(text)
+    if role:
+        lab.setProperty("role", role)
+    lab.setWordWrap(wrap)
+    return lab
+
+
+def shadow(widget, blur=40, alpha=90, dy=10):
+    eff = QGraphicsDropShadowEffect(widget)
+    eff.setBlurRadius(blur)
+    eff.setOffset(0, dy)
+    eff.setColor(QColor(0, 0, 0, alpha))
+    widget.setGraphicsEffect(eff)
+
+
+class Card(QFrame):
+    def __init__(self, name="card", pad=20, spacing=12, glow=False):
+        super().__init__(objectName=name)
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(pad, pad, pad, pad)
+        self.lay.setSpacing(spacing)
+        if glow:
+            shadow(self)
 
 
 def make_icon(running=False):
-    pm = QPixmap(64, 64)
+    pm = QPixmap(128, 128)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor("#2fbf71" if running else "#4f7cff"))
+    g = QLinearGradient(0, 0, 128, 128)
+    if running:
+        g.setColorAt(0, QColor("#34d399"))
+        g.setColorAt(1, QColor("#059669"))
+    else:
+        g.setColorAt(0, QColor(ACCENT))
+        g.setColorAt(1, QColor(ACCENT2))
+    p.setBrush(g)
     p.setPen(Qt.NoPen)
-    p.drawRoundedRect(2, 2, 60, 60, 16, 16)
-    p.setPen(QColor("white"))
+    p.drawRoundedRect(4, 4, 120, 120, 34, 34)
     f = QFont()
-    f.setPixelSize(36)
+    f.setPixelSize(70)
     p.setFont(f)
+    p.setPen(QColor("white"))
     p.drawText(pm.rect(), Qt.AlignCenter, "✋")
     p.end()
     return QIcon(pm)
+
+
+# ---------------------------------------------------------------- custom widgets
+class Toggle(QCheckBox):
+    """iOS-style switch."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self._pos = 0.0
+        self.anim = QPropertyAnimation(self, b"knob", self)
+        self.anim.setDuration(160)
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.toggled.connect(lambda on: (self.anim.stop(), self.anim.setEndValue(1.0 if on else 0.0),
+                                         self.anim.start()))
+
+    def sizeHint(self):
+        return QSize(46, 26)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def get_knob(self):
+        return self._pos
+
+    def set_knob(self, v):
+        self._pos = v
+        self.update()
+
+    knob = Property(float, get_knob, set_knob)
+
+    def setChecked(self, on):
+        super().setChecked(on)
+        self._pos = 1.0 if on else 0.0
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(0, 0, 46, 26)
+        off, on = QColor(ELEVATED), QColor(ACCENT)
+        mix = QColor(int(off.red() + (on.red() - off.red()) * self._pos),
+                     int(off.green() + (on.green() - off.green()) * self._pos),
+                     int(off.blue() + (on.blue() - off.blue()) * self._pos))
+        p.setPen(QPen(QColor(BORDER), 1) if self._pos < 0.5 else Qt.NoPen)
+        p.setBrush(mix)
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 13, 13)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("white"))
+        x = 3 + self._pos * 20
+        p.drawEllipse(QRectF(x, 3, 20, 20))
+
+
+class PlayButton(QAbstractButton):
+    """Big round start / stop button with a soft pulsing ring while running."""
+
+    def __init__(self):
+        super().__init__()
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(168, 168)
+        self.running = False
+        self.phase = 0.0
+        self.hover = False
+        self.timer = QTimer(self, interval=33, timeout=self._tick)
+
+    def set_running(self, on):
+        self.running = on
+        self.timer.start() if on else self.timer.stop()
+        self.phase = 0.0
+        self.update()
+
+    def _tick(self):
+        self.phase = (self.phase + 0.02) % 1.0
+        self.update()
+
+    def enterEvent(self, e):
+        self.hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self.hover = False
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = QPointF(self.width() / 2, self.height() / 2)
+        base = 56
+        col_a, col_b = (QColor("#fb7185"), QColor("#e11d48")) if self.running else (QColor("#4ade80"),
+                                                                                      QColor("#16a34a"))
+        # glow
+        glow = QRadialGradient(c, base * 1.5)
+        g = QColor(col_b)
+        g.setAlpha(90 if self.hover else 60)
+        glow.setColorAt(0.55, g)
+        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(c, base * 1.5, base * 1.5)
+        # pulse rings
+        if self.running:
+            for k in (0.0, 0.5):
+                t = (self.phase + k) % 1.0
+                ring = QColor(col_a)
+                ring.setAlphaF(0.45 * (1 - t))
+                p.setPen(QPen(ring, 2))
+                p.setBrush(Qt.NoBrush)
+                rr = base + 6 + t * 22
+                p.drawEllipse(c, rr, rr)
+        # body
+        grad = QLinearGradient(c.x() - base, c.y() - base, c.x() + base, c.y() + base)
+        grad.setColorAt(0, col_a.lighter(108 if self.hover else 100))
+        grad.setColorAt(1, col_b)
+        p.setPen(Qt.NoPen)
+        p.setBrush(grad)
+        p.drawEllipse(c, base, base)
+        # icon
+        p.setBrush(QColor("white"))
+        if self.running:
+            w, h, gap = 10, 34, 9
+            p.drawRoundedRect(QRectF(c.x() - gap / 2 - w, c.y() - h / 2, w, h), 3, 3)
+            p.drawRoundedRect(QRectF(c.x() + gap / 2, c.y() - h / 2, w, h), 3, 3)
+        else:
+            path = QPainterPath()
+            s = 22
+            path.moveTo(c.x() - s * 0.55, c.y() - s)
+            path.lineTo(c.x() + s * 0.95, c.y())
+            path.lineTo(c.x() - s * 0.55, c.y() + s)
+            path.closeSubpath()
+            p.setPen(QPen(QColor("white"), 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPath(path)
+
+
+class StatusChip(QLabel):
+    def __init__(self):
+        super().__init__()
+        self.set("Stopped", FAINT)
+
+    def set(self, text, color):
+        self.setText(f"<span style='color:{color}'>●</span>&nbsp; {text}")
+        self.setStyleSheet(f"background: {ELEVATED}; border: 1px solid {BORDER}; border-radius: 13px;"
+                           f" padding: 5px 12px; font-weight: 600;")
+
+
+class Preview(QWidget):
+    """Camera picture with rounded corners, or a placeholder."""
+
+    def __init__(self):
+        super().__init__()
+        self.pm = None
+        self.placeholder = "Camera preview is off"
+        self.setMinimumSize(320, 240)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_frame(self, pm):
+        self.pm = pm
+        self.update()
+
+    def clear(self, text=None):
+        self.pm = None
+        if text:
+            self.placeholder = text
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = QRectF(self.rect())
+        if self.pm:  # keep 4:3, centred
+            ar = self.pm.width() / self.pm.height()
+            w = min(r.width(), r.height() * ar)
+            h = w / ar
+            r = QRectF(r.x() + (r.width() - w) / 2, r.y() + (r.height() - h) / 2, w, h)
+        path = QPainterPath()
+        path.addRoundedRect(r, 14, 14)
+        p.setClipPath(path)
+        if self.pm:
+            p.drawPixmap(r.toRect(), self.pm)
+        else:
+            p.fillRect(r, QColor(ELEVATED))
+            p.setPen(QColor(FAINT))
+            f = QFont(self.font())
+            f.setPixelSize(13)
+            p.setFont(f)
+            p.drawText(r, Qt.AlignCenter, "📷\n\n" + self.placeholder)
 
 
 class Bridge(QObject):
@@ -107,6 +341,7 @@ class Bridge(QObject):
     finished = Signal(str)  # "" = stopped normally, else the error text
 
 
+# ---------------------------------------------------------------- window
 class Window(QMainWindow):
     def __init__(self, start_hidden=False):
         super().__init__()
@@ -118,10 +353,12 @@ class Window(QMainWindow):
         self.bridge.event.connect(self._on_event)
         self.bridge.finished.connect(self._on_finished)
         self.quitting = False
+        self.count = 0
 
         self.setWindowTitle("Swipe Switcher")
         self.setWindowIcon(make_icon())
-        self.resize(560, 780)
+        self.resize(1040, 700)
+        self.setMinimumSize(880, 600)
         self.setStyleSheet(STYLE)
         self._build()
         self._build_tray()
@@ -129,172 +366,389 @@ class Window(QMainWindow):
         if start_hidden:
             QTimer.singleShot(300, self.start)
 
-    # ------------------------------------------------------------------ layout
+    # ------------------------------------------------------------ layout
     def _build(self):
         root = QWidget(objectName="root")
-        lay = QVBoxLayout(root)
-        lay.setContentsMargins(18, 16, 18, 16)
-        lay.setSpacing(12)
+        h = QHBoxLayout(root)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
 
-        head = QHBoxLayout()
-        title = QLabel("Swipe Switcher", objectName="title")
-        ver = QLabel(f"v{__version__}", objectName="muted")
-        self.status = QLabel("● Stopped", objectName="status")
-        head.addWidget(title)
-        head.addWidget(ver)
-        head.addStretch()
-        head.addWidget(self.status)
-        lay.addLayout(head)
+        side = QFrame(objectName="sidebar")
+        side.setFixedWidth(220)
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(16, 22, 16, 18)
+        sv.setSpacing(4)
+        brand = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(make_icon().pixmap(34, 34))
+        brand.addWidget(logo)
+        brand.addSpacing(6)
+        brand.addWidget(label("Swipe Switcher", "brand"))
+        brand.addStretch()
+        sv.addLayout(brand)
+        sv.addSpacing(22)
 
-        card = QFrame(objectName="card")
-        cl = QVBoxLayout(card)
-        cl.setContentsMargins(16, 16, 16, 16)
-        cl.setSpacing(8)
-        self.play = QPushButton("▶", objectName="play")
-        self.play.setFixedSize(96, 96)
-        self.play.setCursor(Qt.PointingHandCursor)
-        self.play.clicked.connect(self.toggle)
-        self.play.setToolTip("Start / stop watching for gestures")
-        row = QHBoxLayout()
-        row.addStretch()
-        row.addWidget(self.play)
-        row.addStretch()
-        cl.addLayout(row)
-        self.last = QLabel("Press ▶ to start", alignment=Qt.AlignCenter)
-        self.last.setWordWrap(True)
-        self.reason = QLabel("", objectName="muted", alignment=Qt.AlignCenter)
-        self.reason.setWordWrap(True)
-        cl.addWidget(self.last)
-        cl.addWidget(self.reason)
-        self.show_cam = QCheckBox("Show camera (see what it sees)")
-        self.show_cam.toggled.connect(self._toggle_preview)
-        cl.addWidget(self.show_cam, alignment=Qt.AlignCenter)
-        self.preview = QLabel(alignment=Qt.AlignCenter)
-        self.preview.setMinimumHeight(0)
-        self.preview.hide()
-        cl.addWidget(self.preview)
-        lay.addWidget(card)
-        self._style_play(False)
-
-        tabs = QTabWidget()
-        tabs.addTab(self._gestures_tab(), "Gestures")
-        tabs.addTab(self._apps_tab(), "Apps")
-        tabs.addTab(self._settings_tab(), "Settings")
-        tabs.addTab(self._help_tab(), "Help")
-        tabs.currentChanged.connect(lambda _: self._refresh_action_choices())
-        lay.addWidget(tabs, 1)
-
-        bottom = QHBoxLayout()
-        self.saved = QLabel("", objectName="muted")
-        save = QPushButton("Save", objectName="primary")
-        save.setCursor(Qt.PointingHandCursor)
-        save.clicked.connect(self.save)
-        bottom.addWidget(self.saved)
-        bottom.addStretch()
-        bottom.addWidget(save)
-        lay.addLayout(bottom)
+        self.stack = QStackedWidget()
+        self.nav = []
+        pages = [("⏯", "Home", self._home_page()), ("✋", "Gestures", self._gestures_page()),
+                 ("🧩", "Apps", self._apps_page()), ("⚙", "Settings", self._settings_page()),
+                 ("❔", "Help", self._help_page())]
+        for i, (icon, name, page) in enumerate(pages):
+            b = QPushButton(f"{icon}   {name}")
+            b.setProperty("nav", True)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _, i=i: self._go(i))
+            sv.addWidget(b)
+            self.nav.append(b)
+            self.stack.addWidget(page)
+        sv.addStretch()
+        self.side_status = StatusChip()
+        sv.addWidget(self.side_status, alignment=Qt.AlignLeft)
+        sv.addSpacing(8)
+        sv.addWidget(label(f"Version {__version__}", "faint"))
+        h.addWidget(side)
+        h.addWidget(self.stack, 1)
         self.setCentralWidget(root)
+        self._go(0)
 
-    def _gestures_tab(self):
-        w = QWidget()
-        g = QGridLayout(w)
-        g.setContentsMargins(12, 12, 12, 12)
-        g.setVerticalSpacing(8)
-        self.combos, self.key_edits = {}, {}
-        for r, (key, emoji, how) in enumerate(GESTURES):
-            lab = QLabel(f"<span style='font-size:18px'>{emoji}</span>&nbsp; {how}")
-            combo = QComboBox()
-            combo.setMinimumWidth(190)
-            edit = QLineEdit(placeholderText="e.g. ctrl+shift+t")
-            edit.setMaximumWidth(150)
-            edit.hide()
-            combo.currentIndexChanged.connect(lambda _, c=combo, e=edit: e.setVisible(c.currentData() == KEYS_CHOICE))
-            g.addWidget(lab, r, 0)
-            g.addWidget(combo, r, 1)
-            g.addWidget(edit, r, 2)
-            self.combos[key], self.key_edits[key] = combo, edit
-        g.setRowStretch(len(GESTURES), 1)
-        return self._scroll(w)
+    def _go(self, i):
+        for k, b in enumerate(self.nav):
+            b.setChecked(k == i)
+        if i == 1:
+            self._refresh_action_choices()
+        self.stack.setCurrentIndex(i)
 
-    def _apps_tab(self):
-        w = QWidget(objectName="page")
-        v = QVBoxLayout(w)
-        v.setContentsMargins(12, 12, 12, 12)
-        v.addWidget(QLabel("Apps your gestures can jump to (brought to the front, maximised).", objectName="muted"))
-        self.apps = QTableWidget(0, 3)
-        self.apps.setHorizontalHeaderLabels(["Name", "Window title contains", "Dock slot"])
-        self.apps.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.apps.verticalHeader().hide()
-        self.apps.setSelectionBehavior(QAbstractItemView.SelectRows)
-        v.addWidget(self.apps)
+    def _page(self, title, subtitle, save=False):
+        """A scrollable page with a header. Returns (page widget, content layout)."""
+        outer = QWidget(objectName="page")
+        ov = QVBoxLayout(outer)
+        ov.setContentsMargins(32, 28, 32, 24)
+        ov.setSpacing(18)
+        head = QHBoxLayout()
+        tv = QVBoxLayout()
+        tv.setSpacing(4)
+        tv.addWidget(label(title, "h1"))
+        tv.addWidget(label(subtitle, "muted"))
+        head.addLayout(tv)
+        head.addStretch()
+        if save:
+            saved = label("", "muted")
+            btn = QPushButton("Save changes")
+            btn.setProperty("kind", "primary")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda: self.save(saved))
+            head.addWidget(saved)
+            head.addSpacing(10)
+            head.addWidget(btn, alignment=Qt.AlignTop)
+        ov.addLayout(head)
+        body = QWidget(objectName="page")
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(0, 0, 6, 0)
+        bv.setSpacing(16)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(body)
+        ov.addWidget(sc, 1)
+        return outer, bv
+
+    # ------------------------------------------------------------ pages
+    def _home_page(self):
+        page, v = self._page("Home", "Wave at your webcam to switch windows, tabs and apps.")
         row = QHBoxLayout()
-        add = QPushButton("+ Add app")
-        add.clicked.connect(lambda: self._add_app_row("", "", ""))
-        rem = QPushButton("Remove")
-        rem.clicked.connect(lambda: self.apps.removeRow(self.apps.currentRow()) if self.apps.currentRow() >= 0 else None)
-        row.addWidget(add)
-        row.addWidget(rem)
-        row.addStretch()
-        v.addLayout(row)
-        v.addWidget(QLabel("Dock slot = the app's position in your taskbar / dock (1 = first). "
-                           "Used on Linux Wayland, where windows can't be found by title.", objectName="muted",
-                           wordWrap=True))
-        return w
+        row.setSpacing(16)
 
-    def _settings_tab(self):
-        w = QWidget()
-        g = QGridLayout(w)
-        g.setContentsMargins(12, 12, 12, 12)
-        g.setVerticalSpacing(10)
-        r = 0
-        g.addWidget(QLabel("Swipe length"), r, 0)
-        self.sens = QSlider(Qt.Horizontal, minimum=10, maximum=35)
-        self.sens_lab = QLabel(objectName="muted")
-        self.sens.valueChanged.connect(lambda v: self.sens_lab.setText(f"{v}% of the picture"))
-        g.addWidget(self.sens, r, 1)
-        g.addWidget(self.sens_lab, r, 2)
-        r += 1
-        g.addWidget(QLabel("Hold signs for"), r, 0)
-        self.hold = QDoubleSpinBox(minimum=0.2, maximum=2.0, singleStep=0.1, suffix=" s")
-        g.addWidget(self.hold, r, 1)
-        r += 1
-        g.addWidget(QLabel("Camera"), r, 0)
+        ctl = Card(glow=True, pad=26)
+        ctl.setMinimumWidth(300)
+        top = QHBoxLayout()
+        top.addWidget(label("Gesture control", "h2"))
+        top.addStretch()
+        self.status = StatusChip()
+        top.addWidget(self.status)
+        ctl.lay.addLayout(top)
+        ctl.lay.addStretch()
+        self.play = PlayButton()
+        self.play.clicked.connect(self.toggle)
+        ctl.lay.addWidget(self.play, alignment=Qt.AlignCenter)
+        self.hint = label("Press play to start watching", "muted")
+        self.hint.setAlignment(Qt.AlignCenter)
+        ctl.lay.addWidget(self.hint)
+        ctl.lay.addStretch()
+
+        last = QFrame(objectName="tile")
+        lh = QHBoxLayout(last)
+        lh.setContentsMargins(14, 12, 14, 12)
+        self.last_emoji = QLabel("👋")
+        self.last_emoji.setStyleSheet("font-size: 28px;")
+        lh.addWidget(self.last_emoji)
+        lv = QVBoxLayout()
+        lv.setSpacing(2)
+        lv.addWidget(label("LAST GESTURE", "faint"))
+        self.last = label("Nothing yet", None, wrap=True)
+        self.last.setStyleSheet("font-weight: 600;")
+        lv.addWidget(self.last)
+        lh.addLayout(lv, 1)
+        self.counter = label("0", "faint")
+        self.counter.setToolTip("Gestures this session")
+        lh.addWidget(self.counter, alignment=Qt.AlignTop)
+        ctl.lay.addWidget(last)
+        self.reason = label("", "faint", wrap=True)
+        self.reason.setAlignment(Qt.AlignCenter)
+        ctl.lay.addWidget(self.reason)
+        row.addWidget(ctl, 5)
+
+        cam = Card(glow=True, pad=22)
+        ch = QHBoxLayout()
+        ch.addWidget(label("Live camera", "h2"))
+        ch.addStretch()
+        ch.addWidget(label("Preview", "muted"))
+        self.show_cam = Toggle()
+        self.show_cam.toggled.connect(self._toggle_preview)
+        ch.addWidget(self.show_cam)
+        cam.lay.addLayout(ch)
+        self.preview = Preview()
+        cam.lay.addWidget(self.preview, 1)
+        cam.lay.addWidget(label("Turn the preview on to see what it sees, and why a move didn't count. "
+                                "Off saves CPU.", "faint", wrap=True))
+        row.addWidget(cam, 6)
+        v.addLayout(row, 1)
+
+        quick = Card(pad=20)
+        quick.lay.addWidget(label("Your gestures", "h2"))
+        self.quick_grid = QGridLayout()
+        self.quick_grid.setHorizontalSpacing(12)
+        self.quick_grid.setVerticalSpacing(10)
+        quick.lay.addLayout(self.quick_grid)
+        v.addWidget(quick)
+        return page
+
+    def _fill_quick(self):
+        while self.quick_grid.count():
+            w = self.quick_grid.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for i, (key, emoji, title, how, tint) in enumerate(GESTURES):
+            tile = QFrame(objectName="tile")
+            th = QHBoxLayout(tile)
+            th.setContentsMargins(12, 10, 12, 10)
+            e = QLabel(emoji)
+            e.setStyleSheet("font-size: 20px;")
+            th.addWidget(e)
+            tv = QVBoxLayout()
+            tv.setSpacing(1)
+            tv.addWidget(label(title, None))
+            tv.addWidget(label(self._action_text(self.cfg.gestures.get(key, "none")), "faint"))
+            th.addLayout(tv, 1)
+            self.quick_grid.addWidget(tile, i // 4, i % 4)
+
+    def _gestures_page(self):
+        page, v = self._page("Gestures", "Choose what each gesture does.", save=True)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(16)
+        self.combos, self.key_edits = {}, {}
+        for i, (key, emoji, title, how, tint) in enumerate(GESTURES):
+            card = Card(pad=18, spacing=12)
+            top = QHBoxLayout()
+            badge = QLabel(emoji)
+            badge.setFixedSize(48, 48)
+            badge.setAlignment(Qt.AlignCenter)
+            c = QColor(tint)
+            badge.setStyleSheet(f"font-size: 24px; border-radius: 14px;"
+                                f" background: rgba({c.red()},{c.green()},{c.blue()},40);")
+            top.addWidget(badge)
+            top.addSpacing(6)
+            tv = QVBoxLayout()
+            tv.setSpacing(2)
+            tv.addWidget(label(title, "h2"))
+            tv.addWidget(label(how, "muted"))
+            top.addLayout(tv, 1)
+            card.lay.addLayout(top)
+            combo = QComboBox()
+            combo.setCursor(Qt.PointingHandCursor)
+            edit = QLineEdit(placeholderText="Shortcut, e.g. ctrl+shift+t")
+            edit.hide()
+            combo.currentIndexChanged.connect(lambda _, cb=combo, e=edit: e.setVisible(cb.currentData() == KEYS_CHOICE))
+            card.lay.addWidget(combo)
+            card.lay.addWidget(edit)
+            grid.addWidget(card, i // 2, i % 2)
+            self.combos[key], self.key_edits[key] = combo, edit
+        v.addLayout(grid)
+        v.addStretch()
+        return page
+
+    def _apps_page(self):
+        page, v = self._page("Apps", "Apps your gestures can jump to: brought to the front, maximised.", save=True)
+        self.apps_box = QVBoxLayout()
+        self.apps_box.setSpacing(12)
+        v.addLayout(self.apps_box)
+        add = QPushButton("＋  Add an app")
+        add.setCursor(Qt.PointingHandCursor)
+        add.clicked.connect(lambda: self._add_app_row("", "", 0))
+        v.addWidget(add, alignment=Qt.AlignLeft)
+        tip = Card(pad=16)
+        tip.lay.addWidget(label("💡  <b>Window title</b>: a word from the app's window title, e.g. “Visual Studio "
+                                "Code”, “Google Chrome”, “Spotify”.<br><b>Dock slot</b>: the app's position in "
+                                "your taskbar / dock (1 = first). Used on Linux Wayland, where windows can't be "
+                                "found by title.", "muted", wrap=True))
+        v.addWidget(tip)
+        v.addStretch()
+        self.app_rows = []
+        return page
+
+    def _add_app_row(self, name, title, slot):
+        card = Card(pad=14, spacing=8)
+        h = QHBoxLayout()
+        h.setSpacing(10)
+        icon = QLabel("🧩")
+        icon.setFixedSize(40, 40)
+        icon.setAlignment(Qt.AlignCenter)
+        icon.setStyleSheet(f"font-size: 18px; border-radius: 12px; background: {ELEVATED};")
+        n = QLineEdit(name, placeholderText="Name (e.g. Spotify)")
+        t = QLineEdit(title, placeholderText="Window title contains…")
+        s = QSpinBox(minimum=0, maximum=9)
+        s.setValue(int(slot or 0))
+        s.setPrefix("Slot ")
+        s.setSpecialValueText("No slot")
+        s.setFixedWidth(100)
+        rm = QPushButton("Remove")
+        rm.setProperty("kind", "ghost")
+        rm.setCursor(Qt.PointingHandCursor)
+        h.addWidget(icon)
+        h.addWidget(n, 2)
+        h.addWidget(t, 3)
+        h.addWidget(s)
+        h.addWidget(rm)
+        card.lay.addLayout(h)
+        row = (card, n, t, s)
+        self.app_rows.append(row)
+        rm.clicked.connect(lambda: (self.app_rows.remove(row), card.deleteLater()))
+        self.apps_box.addWidget(card)
+
+    def _settings_page(self):
+        page, v = self._page("Settings", "Tune detection and how the app starts.", save=True)
+
+        det = Card(pad=22, spacing=16)
+        det.lay.addWidget(label("Detection", "h2"))
+        self.sens, self.sens_val = self._slider_row(det, "Swipe length", "How far your hand moves for a swipe",
+                                                    10, 35, lambda x: f"{x}% of the picture")
+        self.hold, self.hold_val = self._slider_row(det, "Hold time", "How long to hold 👍 / 🤟",
+                                                    2, 15, lambda x: f"{x / 10:.1f} s")
+        self.open_only = self._toggle_row(det, "Open hand only",
+                                          "Only count swipes made with an open hand or V sign (fewer accidents)")
+        v.addWidget(det)
+
+        cam = Card(pad=22, spacing=16)
+        cam.lay.addWidget(label("Camera", "h2"))
+        r = QHBoxLayout()
+        tv = QVBoxLayout()
+        tv.setSpacing(2)
+        tv.addWidget(label("Camera number", None))
+        tv.addWidget(label("0 is the built-in or first webcam", "faint"))
+        r.addLayout(tv, 1)
         self.camera = QSpinBox(minimum=0, maximum=9)
-        self.camera.setToolTip("0 = the built-in / first webcam")
-        g.addWidget(self.camera, r, 1)
-        r += 1
-        self.open_only = QCheckBox("Only count swipes made with an open hand / V sign (fewer accidents)")
-        g.addWidget(self.open_only, r, 0, 1, 3)
-        r += 1
-        self.autostart = QCheckBox("Start with my computer (in the background)")
-        g.addWidget(self.autostart, r, 0, 1, 3)
-        r += 1
+        self.camera.setFixedWidth(90)
+        r.addWidget(self.camera)
+        cam.lay.addLayout(r)
+        v.addWidget(cam)
+
+        sysc = Card(pad=22, spacing=16)
+        sysc.lay.addWidget(label("System", "h2"))
+        self.autostart = self._toggle_row(sysc, "Start with my computer",
+                                          "Runs in the background (tray) when you log in")
+        btns = QHBoxLayout()
         if sys.platform == "win32" or sys.platform.startswith("linux"):
-            menu = QPushButton("Add to Start menu" if sys.platform == "win32" else "Add to app menu")
+            menu = QPushButton("Add to Start menu" if sys.platform == "win32" else "Add to apps menu")
+            menu.setCursor(Qt.PointingHandCursor)
             menu.clicked.connect(self._add_menu)
-            g.addWidget(menu, r, 0)
-            if sys.platform.startswith("linux") and keys.session_kind() == "wayland":
-                fix = QPushButton("Fix key permission")
-                fix.clicked.connect(self._fix_permission)
-                g.addWidget(fix, r, 1)
-            r += 1
-        g.addWidget(QLabel(f"Settings file: {config.config_path()}", objectName="muted", wordWrap=True), r, 0, 1, 3)
-        g.setRowStretch(r + 1, 1)
-        return self._scroll(w)
+            btns.addWidget(menu)
+        if sys.platform.startswith("linux") and keys.session_kind() == "wayland":
+            fix = QPushButton("Fix key permission")
+            fix.setCursor(Qt.PointingHandCursor)
+            fix.clicked.connect(lambda: self._fix_permission())
+            btns.addWidget(fix)
+        btns.addStretch()
+        sysc.lay.addLayout(btns)
+        sysc.lay.addWidget(label(f"Settings file: {config.config_path()}", "faint", wrap=True))
+        v.addWidget(sysc)
+        v.addStretch()
+        return page
 
-    def _help_tab(self):
-        lab = QLabel(HELP, wordWrap=True, textFormat=Qt.RichText)
-        lab.setContentsMargins(12, 4, 12, 12)
-        lab.setAlignment(Qt.AlignTop)
-        return self._scroll(lab)
+    def _slider_row(self, card, title, sub, lo, hi, fmt):
+        r = QHBoxLayout()
+        tv = QVBoxLayout()
+        tv.setSpacing(2)
+        tv.addWidget(label(title, None))
+        tv.addWidget(label(sub, "faint"))
+        r.addLayout(tv, 2)
+        s = QSlider(Qt.Horizontal, minimum=lo, maximum=hi)
+        s.setCursor(Qt.PointingHandCursor)
+        val = label("", "muted")
+        val.setMinimumWidth(130)
+        val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        s.valueChanged.connect(lambda x: val.setText(fmt(x)))
+        r.addWidget(s, 2)
+        r.addWidget(val)
+        card.lay.addLayout(r)
+        return s, val
 
-    def _scroll(self, w):
-        w.setObjectName("page")
-        s = QScrollArea()
-        s.setWidgetResizable(True)
-        s.setWidget(w)
-        return s
+    def _toggle_row(self, card, title, sub):
+        r = QHBoxLayout()
+        tv = QVBoxLayout()
+        tv.setSpacing(2)
+        tv.addWidget(label(title, None))
+        tv.addWidget(label(sub, "faint", wrap=True))
+        r.addLayout(tv, 1)
+        t = Toggle()
+        r.addWidget(t)
+        card.lay.addLayout(r)
+        return t
 
+    def _help_page(self):
+        page, v = self._page("Help", "Everything you need, in order.")
+        steps = [
+            ("1", "Sit in the light", "About an arm's length from the webcam, in a well-lit room. More light = "
+                                      "faster and more reliable."),
+            ("2", "Press play", "The status turns green: it's watching. The first start downloads the hand model "
+                                "(~8 MB) once; after that it works offline."),
+            ("3", "Swipe", "Show your open hand for a moment, then one quick, straight move across about a fifth "
+                           "of the picture. To go the other way next, pause first, or close your hand while "
+                           "you bring it back."),
+            ("4", "Hold a sign", "👍 or 🤟: hold still for half a second to jump to that app."),
+            ("5", "Make it yours", "Gestures: pick what each one does. Apps: add apps to jump to. Settings: swipe "
+                                   "length, hold time, start with your computer."),
+        ]
+        for num, title, text in steps:
+            card = Card(pad=18)
+            h = QHBoxLayout()
+            n = QLabel(num)
+            n.setFixedSize(36, 36)
+            n.setAlignment(Qt.AlignCenter)
+            n.setStyleSheet(f"font-weight: 700; color: white; border-radius: 18px; background: qlineargradient("
+                            f"x1:0, y1:0, x2:1, y2:1, stop:0 {ACCENT}, stop:1 {ACCENT2});")
+            h.addWidget(n, alignment=Qt.AlignTop)
+            h.addSpacing(8)
+            tv = QVBoxLayout()
+            tv.setSpacing(4)
+            tv.addWidget(label(title, "h2"))
+            tv.addWidget(label(text, "muted", wrap=True))
+            h.addLayout(tv, 1)
+            card.lay.addLayout(h)
+            v.addWidget(card)
+        linux = Card(pad=18)
+        linux.lay.addWidget(label("🐧  Linux notes", "h2"))
+        linux.lay.addWidget(label(
+            "• <b>Wayland</b> (most new Ubuntu / Fedora): the first time you press play it asks for permission to "
+            "press keys. Click <b>Fix now</b> and type your password. One time only.<br>"
+            "• <b>GNOME</b>: “minimise all” needs a <i>Hide all normal windows</i> shortcut: Settings → Keyboard → "
+            "Shortcuts → Navigation → Super+D.<br>"
+            "• <b>App gestures on Wayland</b>: pin the apps to your dock in the order of their slot.", "muted",
+            wrap=True))
+        v.addWidget(linux)
+        v.addStretch()
+        return page
+
+    # ------------------------------------------------------------ tray
     def _build_tray(self):
         self.tray = None
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -312,14 +766,16 @@ class Window(QMainWindow):
                                     if reason == QSystemTrayIcon.Trigger else None)
         self.tray.show()
 
-    # ------------------------------------------------------------------ form <-> config
+    # ------------------------------------------------------------ form <-> config
+    def _action_text(self, action):
+        if action.startswith("app:"):
+            return f"Open {action[4:]}"
+        if action.startswith("keys:"):
+            return f"Press {action[5:]}"
+        return ACTION_NAMES.get(action, action)
+
     def _app_names(self):
-        names = []
-        for r in range(self.apps.rowCount()):
-            item = self.apps.item(r, 0)
-            if item and item.text().strip():
-                names.append(item.text().strip())
-        return names
+        return [n.text().strip() for _, n, _, _ in self.app_rows if n.text().strip()]
 
     def _refresh_action_choices(self):
         names = self._app_names()
@@ -332,7 +788,7 @@ class Window(QMainWindow):
             for n in names:
                 combo.addItem(f"Open {n}", f"app:{n}")
             combo.addItem("Press a shortcut…", KEYS_CHOICE)
-            if current.startswith("keys:"):
+            if current.startswith("keys:") and current != KEYS_CHOICE:
                 self.key_edits[key].setText(current[5:])
                 current = KEYS_CHOICE
             i = combo.findData(current)
@@ -340,19 +796,17 @@ class Window(QMainWindow):
             combo.blockSignals(False)
             self.key_edits[key].setVisible(combo.currentData() == KEYS_CHOICE)
 
-    def _add_app_row(self, name, title, slot):
-        r = self.apps.rowCount()
-        self.apps.insertRow(r)
-        for c, v in enumerate((name, title, str(slot) if slot else "")):
-            self.apps.setItem(r, c, QTableWidgetItem(v))
-
     def _load_into_form(self):
         c = self.cfg
-        self.apps.setRowCount(0)
+        for card, *_ in list(self.app_rows):
+            card.deleteLater()
+        self.app_rows.clear()
         for name, a in c.apps.items():
-            self._add_app_row(name, a.get("title", ""), a.get("slot", ""))
+            self._add_app_row(name, a.get("title", ""), a.get("slot", 0))
+        for combo in self.combos.values():
+            combo.clear()
         self._refresh_action_choices()
-        for key, combo in self.combos.items():  # select the saved action
+        for key, combo in self.combos.items():
             a = c.gestures.get(key, "none")
             if a.startswith("keys:"):
                 self.key_edits[key].setText(a[5:])
@@ -360,24 +814,25 @@ class Window(QMainWindow):
             i = combo.findData(a)
             combo.setCurrentIndex(i if i >= 0 else combo.findData("none"))
         self.sens.setValue(round(c.swipe_distance * 100))
-        self.hold.setValue(c.hold_time)
+        self.hold.setValue(round(c.hold_time * 10))
         self.camera.setValue(c.camera)
         self.open_only.setChecked(c.require_open_palm)
         try:
             self.autostart.setChecked(system.autostart_enabled())
         except Exception:
             self.autostart.setEnabled(False)
+        self._fill_quick()
 
     def _form_to_config(self):
         c = copy.deepcopy(self.cfg)
         apps = {}
-        for r in range(self.apps.rowCount()):
-            cells = [(self.apps.item(r, i).text().strip() if self.apps.item(r, i) else "") for i in range(3)]
-            if cells[0]:
-                entry = {"title": cells[1] or cells[0]}
-                if cells[2].isdigit():
-                    entry["slot"] = int(cells[2])
-                apps[cells[0]] = entry
+        for _, n, t, s in self.app_rows:
+            name = n.text().strip()
+            if name:
+                entry = {"title": t.text().strip() or name}
+                if s.value():
+                    entry["slot"] = s.value()
+                apps[name] = entry
         c.apps = apps
         for key, combo in self.combos.items():
             a = combo.currentData() or "none"
@@ -388,12 +843,12 @@ class Window(QMainWindow):
                 a = "none"
             c.gestures[key] = a
         c.swipe_distance = c.swipe_distance_vertical = self.sens.value() / 100
-        c.hold_time = round(self.hold.value(), 2)
+        c.hold_time = self.hold.value() / 10
         c.camera = self.camera.value()
         c.require_open_palm = self.open_only.isChecked()
         return c
 
-    def save(self):
+    def save(self, saved_label=None):
         self.cfg = self._form_to_config()
         config.save(self.cfg)
         try:
@@ -401,13 +856,16 @@ class Window(QMainWindow):
                 system.set_autostart(self.autostart.isChecked())
         except Exception as e:
             QMessageBox.warning(self, "Start with my computer", f"Couldn't change it: {e}")
-        self.saved.setText("Saved ✓")
-        QTimer.singleShot(2500, lambda: self.saved.setText(""))
+        self._refresh_action_choices()
+        self._fill_quick()
+        if saved_label is not None:
+            saved_label.setText("✓ Saved")
+            QTimer.singleShot(2500, lambda: saved_label.setText(""))
         if self.running():
             self.stop()
             QTimer.singleShot(600, self.start)  # restart with the new settings
 
-    # ------------------------------------------------------------------ engine
+    # ------------------------------------------------------------ engine
     def running(self):
         return self.thread is not None and self.thread.is_alive()
 
@@ -435,68 +893,66 @@ class Window(QMainWindow):
 
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
-        self._set_status("● Starting…", "#e0b341")
-        self._style_play(True)
+        self._set_status("Starting…", AMBER)
+        self.play.set_running(True)
+        self.hint.setText("Starting the camera…")
 
     def stop(self):
         if self.stop_event:
             self.stop_event.set()
-        self._set_status("● Stopping…", "#e0b341")
+        self._set_status("Stopping…", AMBER)
 
     def _on_finished(self, err):
-        self._style_play(False)
-        self.preview.clear()
+        self.play.set_running(False)
+        self.preview.clear("Camera preview is off" if not self.preview_on else "Press play to see the camera")
         if err:
-            self._set_status("● Problem", "#ff5c5c")
-            self.last.setText(err)
+            self._set_status("Problem", RED)
+            self.hint.setText(err)
             if self.isHidden() and self.tray:
                 self.tray.showMessage("Swipe Switcher", err, QSystemTrayIcon.Warning, 8000)
         else:
-            self._set_status("● Stopped", "#8b90a0")
-            self.last.setText("Press ▶ to start")
+            self._set_status("Stopped", FAINT)
+            self.hint.setText("Press play to start watching")
         self.reason.setText("")
 
     def _on_event(self, kind, data):
         if kind == "status":
-            self._set_status(f"● {data}", "#2fbf71" if data == "Running" else "#e0b341")
-            if data == "Running":
-                self.last.setText("Watching. Show your open hand, then swipe.")
+            running = data == "Running"
+            self._set_status(data, GREEN if running else AMBER)
+            if running:
+                self.hint.setText("Watching · show your open hand, then swipe")
         elif kind == "gesture":
             gesture, action = data
-            emoji = next((e for k, e, _ in GESTURES if k == gesture), "")
-            text = ACTION_NAMES.get(action) or (f"Open {action[4:]}" if action.startswith("app:") else action)
-            self.last.setText(f"<b>{emoji} {gesture.replace('_', ' ')}</b> → {text}")
+            self.count += 1
+            self.counter.setText(str(self.count))
+            self.last_emoji.setText(next((e for k, e, *_ in GESTURES if k == gesture), "👋"))
+            title = next((t for k, _, t, *_ in GESTURES if k == gesture), gesture)
+            self.last.setText(f"{title}  →  {self._action_text(action)}")
             self.reason.setText("")
         elif kind == "reason":
             self.reason.setText(f"Didn't count: {data}")
         elif kind == "frame" and self.preview_on:
             rgb = data[:, :, ::-1].copy()
             h, w = rgb.shape[:2]
-            img = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888)
-            pm = QPixmap.fromImage(img).scaledToWidth(min(440, self.width() - 80), Qt.SmoothTransformation)
-            self.preview.setPixmap(pm)
+            self.preview.set_frame(QPixmap.fromImage(QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888)))
 
     def _toggle_preview(self, on):
         self.preview_on = on
-        self.preview.setVisible(on)
         if not on:
-            self.preview.clear()
+            self.preview.clear("Camera preview is off")
+        elif not self.running():
+            self.preview.clear("Press play to see the camera")
 
     def _set_status(self, text, color):
-        self.status.setText(text)
-        self.status.setStyleSheet(f"color: {color};")
-        running = "Running" in text or "Starting" in text
+        self.status.set(text, color)
+        self.side_status.set(text, color)
+        running = text in ("Running", "Starting…")
         if self.tray:
             self.tray.setIcon(make_icon(running))
             self.tray_toggle.setText("Pause" if running else "Start")
         self.setWindowIcon(make_icon(running))
 
-    def _style_play(self, running):
-        self.play.setText("⏸" if running else "▶")
-        bg = "#ff5c5c" if running else "#2fbf71"
-        self.play.setStyleSheet(f"QPushButton#play {{ background: {bg}; }}")
-
-    # ------------------------------------------------------------------ Linux helpers
+    # ------------------------------------------------------------ Linux helpers
     def _fix_permission(self, ask=False):
         if ask:
             box = QMessageBox(self)
@@ -517,9 +973,9 @@ class Window(QMainWindow):
             path = system.add_to_app_menu()
             QMessageBox.information(self, "Shortcut", f"Added. Look for “Swipe Switcher” in your apps.\n{path}")
         except Exception as e:
-            QMessageBox.warning(self, "App menu", str(e))
+            QMessageBox.warning(self, "Shortcut", str(e))
 
-    # ------------------------------------------------------------------ window / tray
+    # ------------------------------------------------------------ window / tray
     def _show_window(self):
         self.showNormal()
         self.raise_()
@@ -551,14 +1007,14 @@ class Window(QMainWindow):
 
 
 def main():
-    import os
     for var in ("QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_PATH"):  # set by OpenCV's own Qt: not ours
         os.environ.pop(var, None)
     app = QApplication(sys.argv)
     app.setApplicationName("Swipe Switcher")
     app.setDesktopFileName("swipe-switcher")
     app.setQuitOnLastWindowClosed(False)
-    start_hidden = "--tray" in sys.argv or "--minimized" in sys.argv
+    load_fonts()
+    app.setFont(QFont("Inter", 10))
     if getattr(sys, "frozen", False) and sys.platform == "win32":
         lnk = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
                            "Swipe Switcher.lnk")
@@ -567,6 +1023,7 @@ def main():
                 system.add_to_app_menu()
             except Exception:
                 pass
+    start_hidden = "--tray" in sys.argv or "--minimized" in sys.argv
     win = Window(start_hidden=start_hidden)
     if not (start_hidden and win.tray):
         win.show()

@@ -2,7 +2,7 @@
 import sys
 from PyInstaller.utils.hooks import collect_all
 
-datas, binaries, hidden = [], [], []
+datas, binaries, hidden = [("swipe_switcher/assets", "swipe_switcher/assets")], [], []
 for pkg in ("mediapipe",):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h
