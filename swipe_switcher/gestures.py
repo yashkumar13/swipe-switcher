@@ -79,6 +79,13 @@ def palm_center(lm):
             sum(lm[i].y for i in PALM) / len(PALM))
 
 
+def openness(lm):
+    """How open the hand is: finger tips' distance from the wrist over their knuckles' (open ~1.8, fist ~1.0).
+    Landmarks stay usable in blurry frames, so this tells a closing hand from a moving one."""
+    w = lm[WRIST]
+    return sum(_d(lm[tip], w) / (_d(lm[base], w) or 1e-6) for tip, base in ((8, 5), (12, 9), (16, 13), (20, 17))) / 4
+
+
 def hand_size(lm):
     """Width of the hand's bounding box as a share of the frame: small = far away (someone else)."""
     xs = [p.x for p in lm]
@@ -131,7 +138,7 @@ class GestureDetector:
         self.reason = ""                    # why the last movement didn't count (for --debug)
 
     # ------------------------------------------------------------------
-    def update(self, t, x=None, y=None, pose=OPEN, sure=True):
+    def update(self, t, x=None, y=None, pose=OPEN, sure=True, open_=None):
         c = self.cfg
         if x is None:
             # fast swipes blur: forgive the tracker losing the hand for a few frames
@@ -175,7 +182,7 @@ class GestureDetector:
             return held
         if t - self.hand_since < c.settle_time:  # hand just came into view
             return None
-        return self._swipe(t, x, y, pose)
+        return self._swipe(t, x, y, pose, sure, open_)
 
     # ------------------------------------------------------------------
     def _hold(self, t, pose, speed):
@@ -197,10 +204,10 @@ class GestureDetector:
             return pose
         return None
 
-    def _swipe(self, t, x, y, pose):
+    def _swipe(self, t, x, y, pose, sure=False, open_=None):
         c = self.cfg
         h = self.history
-        h.append((t, x, y, pose))
+        h.append((t, x, y, pose, sure, open_))
         while h and t - h[0][0] > c.swipe_time:
             h.popleft()
         if t - self.last_swipe_t < c.cooldown:
@@ -242,6 +249,12 @@ class GestureDetector:
             h.clear()
             return None
 
+        # closing the hand moves its centre down a little: that is not a swipe
+        if _closing(h, c.require_open_palm):
+            self.reason = "hand closing, not a swipe"
+            h.clear()
+            return None
+
         # the hand shape during the swipe decides: open = windows, V sign = tabs, anything else = ignored.
         # Blurry frames read as "other", so only a share of the frames needs the shape.
         n_open = sum(s[3] == OPEN for s in h)
@@ -262,6 +275,16 @@ class GestureDetector:
         self.reason = ""
         h.clear()
         return direction
+
+
+def _closing(h, shape_matters=True):
+    """True if the hand closed (fist) during this stroke: openness dropped a lot, or the
+    model is sure the hand is now a fist / other non-swipe shape."""
+    recent = list(h)[-3:]
+    if shape_matters and any(s[4] and s[3] not in SWIPE_POSES for s in recent):
+        return True
+    opens = [s[5] for s in h if s[5] is not None]
+    return len(opens) >= 2 and max(opens) - opens[-1] > 0.3 * max(opens)
 
 
 SwipeDetector = GestureDetector  # old name

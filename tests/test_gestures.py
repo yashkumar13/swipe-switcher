@@ -143,7 +143,7 @@ def test_fast_swipe_at_15fps_with_blurred_frames():
         d.update(t, 0.2, 0.5, OPEN)
         t += 1 / 15
     for i, x in enumerate([0.27, 0.36, None, None, 0.62, 0.72, 0.8]):
-        r = d.update(t, x, 0.5, OTHER) if x is not None else d.update(t)
+        r = d.update(t, x, 0.5, OTHER, sure=False) if x is not None else d.update(t)  # blur: model unsure
         out += [r] if r else []
         t += 1 / 15
     assert out == [RIGHT]
@@ -340,3 +340,29 @@ def test_lock_fist_must_point_up():
     down = fake_hand("across")
     down[0] = P(0.5, 0.25)             # wrist above the knuckles: fist hanging down
     assert resolve_pose("Closed_Fist", 0.9, OTHER, lm=down) == (OTHER, True)
+
+
+def test_closing_the_hand_is_not_a_swipe_down():
+    """Open palm, then close it into a fist: the centre drops a bit. Must not minimise everything."""
+    from swipe_switcher.gestures import FIST
+    d = SwipeDetector(Config())
+    out = feed(d, [(0.5, 0.40)], hold=0.4)                                   # open palm shown
+    t = 0.45
+    ys = [0.40 + 0.03 * i for i in range(10)]                                 # drops 0.27 while closing
+    opens = [1.8 - 0.08 * i for i in range(10)]                               # fingers curling
+    for i, (y, o) in enumerate(zip(ys, opens)):
+        pose, sure = (OPEN, True) if i < 3 else ((OTHER, False) if i < 7 else (FIST, True))
+        r = d.update(t, 0.5, y, pose, sure, o)
+        out += [r] if r else []
+        t += 1 / FPS
+    assert out == []
+
+
+def test_real_swipe_down_still_works_with_openness():
+    d = SwipeDetector(Config())
+    out, t = feed(d, [(0.5, 0.3)], hold=0.4), 0.4
+    for y in [0.3 + 0.05 * i for i in range(10)]:
+        r = d.update(t, 0.5, y, OPEN, True, 1.8)
+        out += [r] if r else []
+        t += 1 / FPS
+    assert out == [DOWN]

@@ -1,7 +1,9 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.3:** ☝️ index finger up (held ½ s) opens the browser, Chrome or Brave (it was 🤟, now free to assign).
+**New in 0.5.4:** closing your hand into a fist no longer counts as a swipe down (it used to minimise everything).
+
+**0.5.3:** ☝️ index finger up (held ½ s) opens the browser, Chrome or Brave (it was 🤟, now free to assign).
 ✊ upright closed fist (knuckles to the camera, wrist below) held for 1 second locks the computer, like Windows+L.
 It never fires right after a swipe, when the closed hand is just coming back. Thumbs up is stricter: the thumb must
 really point up, so a fist no longer opens VS Code. 👎 thumbs down is free to assign in Gestures.

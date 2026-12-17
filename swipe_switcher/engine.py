@@ -8,7 +8,7 @@ import cv2
 from . import keys
 from .actions import Actions
 from .camera import Camera
-from .gestures import FIST, POINT_UP, LOVE_YOU, OPEN, THUMBS_DOWN, THUMBS_UP, TWO, GestureDetector, palm_center
+from .gestures import FIST, POINT_UP, LOVE_YOU, OPEN, THUMBS_DOWN, THUMBS_UP, TWO, GestureDetector, openness, palm_center
 from .tracker import HandTracker
 
 POSE_TEXT = {OPEN: "open hand", TWO: "V sign", THUMBS_UP: "thumbs up", LOVE_YOU: "I love you sign", THUMBS_DOWN: "thumbs down", FIST: "fist", POINT_UP: "pointing up"}
@@ -96,7 +96,7 @@ class Engine:
                                           cfg.min_hand_size, cfg.min_gesture_score)
             if lm:
                 last_hand = t
-                gesture = detector.update(t, *palm_center(lm), pose, sure)
+                gesture = detector.update(t, *palm_center(lm), pose, sure, openness(lm))
             else:
                 gesture = detector.update(t)
 
