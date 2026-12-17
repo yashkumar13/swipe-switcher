@@ -4,6 +4,7 @@ Swipes (hand shape held before and during the move):
   open hand  -> RIGHT / LEFT / UP / DOWN
   V sign     -> TAB_RIGHT / TAB_LEFT
 Holds (shape held still for a moment, recognised by the trained model):
+  index finger up -> POINT_UP
   thumbs up  -> THUMBS_UP     "I love you" sign (thumb + index + pinky) -> LOVE_YOU
   thumbs down -> THUMBS_DOWN   closed fist, knuckles to the camera -> FIST (held twice as long: it locks
   the screen by default, and never right after a swipe, when a closed hand is just coming back)
@@ -21,15 +22,15 @@ PALM = (0, 5, 9, 13, 17)                          # wrist + finger bases
 RIGHT, LEFT, UP, DOWN = "right", "left", "up", "down"
 TAB_RIGHT, TAB_LEFT = "tab_right", "tab_left"
 OPEN, TWO, THUMBS_UP, LOVE_YOU, OTHER = "open", "two", "thumbs_up", "love_you", "other"
-THUMBS_DOWN, FIST = "thumbs_down", "fist"
-HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN, FIST)
+THUMBS_DOWN, FIST, POINT_UP = "thumbs_down", "fist", "point_up"
+HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN, FIST, POINT_UP)
 LONG_HOLD = (THUMBS_DOWN, FIST)  # need 2x hold_time: harder to do by accident
 HOLD_MIN_SCORE = 0.65            # hold signs fire actions while still: the model must be sure
 FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand coming back, not a lock
 SWIPE_POSES = (OPEN, TWO)
 
 # MediaPipe Gesture Recognizer labels -> our hand shapes
-MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN, "Closed_Fist": FIST}
+MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN, "Closed_Fist": FIST, "Pointing_Up": POINT_UP}
 
 
 def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
@@ -47,10 +48,20 @@ def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
                 return OTHER, False
             if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
                 return (FIST if pose == THUMBS_UP else OTHER), False
+            if pose == FIST and lm is not None and not fist_upright(lm):
+                return OTHER, True  # sideways / flat fist: not the lock sign
             return pose, True
         if label != "None":
             return OTHER, True  # pointing etc.: clearly not a gesture hand
     return (fallback if fallback in SWIPE_POSES else OTHER), False
+
+
+def fist_upright(lm):
+    """Fist pointing up: the wrist clearly below the knuckles (forearm upright, knuckles to the camera)."""
+    palm = _d(lm[WRIST], lm[MIDDLE_BASE]) or 1e-6
+    knuckles = sum(lm[i].y for i in (5, 9, 13, 17)) / 4
+    dx = abs(lm[WRIST].x - lm[MIDDLE_BASE].x)
+    return lm[WRIST].y - knuckles > 0.6 * palm and dx < lm[WRIST].y - knuckles
 
 
 def thumb_points(lm, up):

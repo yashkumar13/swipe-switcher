@@ -32,7 +32,7 @@ def test_v4_config_drops_slots(tmp_path, monkeypatch):
         "VS Code": {"title": "Visual Studio Code", "slot": 1},
         "Chrome": {"title": "Google Chrome", "slot": 2}}}))
     cfg = config.load()
-    assert cfg.version == 8 and cfg.cooldown == 0.9
+    assert cfg.version == 9 and cfg.cooldown == 0.9
     assert cfg.apps["Chrome"] == {"title": "Google Chrome", "program": "chrome"}
     assert cfg.apps["VS Code"] == {"title": "Visual Studio Code", "program": "code"}
 
@@ -44,7 +44,7 @@ def test_no_taskbar_keys_when_app_missing(tmp_path, monkeypatch):
     cfg = config.Config()
     keys = FakeKeys()
     a = Actions(cfg, keys, "wayland", log=lambda *_: None)
-    a.handle("love_you")
+    a.handle("point_up")
     assert not any(k.startswith("super+") for k in keys.pressed)
 
 
@@ -98,7 +98,7 @@ def test_v5_config_gets_brave(tmp_path, monkeypatch):
     path.write_text(json.dumps({"version": 5, "gestures": {"love_you": "app:Chrome"},
                                 "apps": {"Chrome": {"title": "Google Chrome", "program": "chrome"}}}))
     cfg = config.load()
-    assert cfg.apps["Brave"]["program"] == "brave" and cfg.gestures["love_you"] == "app:Chrome"
+    assert cfg.apps["Brave"]["program"] == "brave" and cfg.gestures["point_up"] == "app:Chrome"
 
 
 def test_v7_config_moves_lock_to_fist(tmp_path, monkeypatch):
@@ -107,4 +107,10 @@ def test_v7_config_moves_lock_to_fist(tmp_path, monkeypatch):
     path.write_text(json.dumps({"version": 7, "gestures": {"thumbs_down": "lock_screen", "love_you": "app:Brave"}}))
     cfg = config.load()
     assert cfg.gestures["fist"] == "lock_screen" and cfg.gestures["thumbs_down"] == "none"
-    assert cfg.gestures["love_you"] == "app:Brave"
+    assert cfg.gestures["point_up"] == "app:Brave" and cfg.gestures["love_you"] == "none"
+
+
+def test_pointing_up_opens_the_browser():
+    from swipe_switcher.gestures import POINT_UP, resolve_pose
+    assert resolve_pose("Pointing_Up", 0.8, "other") == (POINT_UP, True)
+    assert config.Config().gestures["point_up"] == "app:Chrome"

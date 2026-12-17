@@ -8,7 +8,7 @@ import sys
 
 @dataclasses.dataclass
 class Config:
-    version: int = 8                  # bump when defaults change: older files are replaced
+    version: int = 9                  # bump when defaults change: older files are replaced
     camera: int = 0
     frame_width: int = 640
     frame_height: int = 480
@@ -45,7 +45,8 @@ class Config:
         "right": "next_window", "left": "prev_window",
         "down": "minimize_all", "up": "restore_all",
         "tab_right": "next_tab", "tab_left": "prev_tab",
-        "thumbs_up": "app:VS Code", "love_you": "app:Chrome", "thumbs_down": "none", "fist": "lock_screen",
+        "thumbs_up": "app:VS Code", "point_up": "app:Chrome", "love_you": "none",
+        "thumbs_down": "none", "fist": "lock_screen",
     })
     # apps that gestures can bring to the front (maximised), or start if they aren't running.
     # "title": part of its window title. "program": how to start it ("chrome", "code" or a full path).
@@ -87,6 +88,12 @@ def load():
                     g["thumbs_down"] = "none"   # lock moved to the fist
                 g.setdefault("fist", "lock_screen")
                 data["version"] = 8
+            if data.get("version", 1) == 8:
+                g = data.setdefault("gestures", {})
+                if "point_up" not in g:  # the browser moves from the love-you sign to pointing up
+                    g["point_up"] = g.get("love_you", "app:Chrome")
+                    g["love_you"] = "none"
+                data["version"] = 9
             if data.get("version", 1) >= Config.version:
                 known = {f.name for f in dataclasses.fields(Config)}
                 cfg = Config(**{k: v for k, v in data.items() if k in known})

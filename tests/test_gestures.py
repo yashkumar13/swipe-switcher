@@ -237,7 +237,8 @@ def test_actions_mapping():
 def test_resolve_pose():
     assert resolve_pose("Open_Palm", 0.9, OTHER) == (OPEN, True)
     assert resolve_pose("ILoveYou", 0.8, OTHER) == (LOVE_YOU, True)
-    assert resolve_pose("Pointing_Up", 0.9, OPEN) == (OTHER, True)       # model wins over the fallback
+    assert resolve_pose("Thumb_Down", 0.9, OPEN, lm=None) == ("thumbs_down", True)
+    assert resolve_pose("Closed_Fist", 0.9, OPEN) == ("fist", True)       # model wins over the fallback
     assert resolve_pose("Closed_Fist", 0.9, OPEN) == ("fist", True)
     assert resolve_pose("None", 0.9, OPEN) == (OPEN, False)              # blurry: fallback, not sure
     assert resolve_pose("Thumb_Up", 0.3, THUMBS_UP) == (OTHER, False)    # holds need the model
@@ -327,3 +328,15 @@ def test_fist_hold_locks_but_not_right_after_a_swipe():
     out = feed(d, line(0.2, 0.5, 0.8, 0.5, 0.25))                                  # swipe right
     out += feed(d, line(0.8, 0.5, 0.5, 0.5, 0.2) + [(0.5, 0.5)] * 30, pose=FIST, hold=0.0, start=0.6)
     assert out == [RIGHT]                                                           # closed hand back + still: no lock
+
+
+def test_lock_fist_must_point_up():
+    from swipe_switcher.gestures import FIST
+    up = fake_hand("across")
+    assert resolve_pose("Closed_Fist", 0.9, OTHER, lm=up) == (FIST, True)
+    side = fake_hand("across")
+    side[0] = P(0.25, 0.42)            # wrist off to the side: fist lying sideways
+    assert resolve_pose("Closed_Fist", 0.9, OTHER, lm=side) == (OTHER, True)
+    down = fake_hand("across")
+    down[0] = P(0.5, 0.25)             # wrist above the knuckles: fist hanging down
+    assert resolve_pose("Closed_Fist", 0.9, OTHER, lm=down) == (OTHER, True)

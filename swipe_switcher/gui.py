@@ -32,7 +32,8 @@ GESTURES = [  # (config key, emoji, title, how, tint)
     ("tab_right", "✌️", "V sign → right", "Two fingers", "#f59e0b"),
     ("tab_left", "✌️", "V sign → left", "Two fingers", "#f59e0b"),
     ("thumbs_up", "👍", "Thumbs up", "Hold ½ second", "#ec4899"),
-    ("love_you", "🤟", "Love-you sign", "Hold ½ second", "#06b6d4"),
+    ("point_up", "☝️", "Finger up", "Index finger up, hold ½ s", "#06b6d4"),
+    ("love_you", "🤟", "Love-you sign", "Hold ½ second", "#8b5cf6"),
     ("fist", "✊", "Closed fist", "Knuckles to camera, hold 1 s", "#ef4444"),
     ("thumbs_down", "👎", "Thumbs down", "Hold 1 second", "#94a3b8"),
 ]
