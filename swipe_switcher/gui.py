@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboB
                                QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import __version__, config, keys, system
+from . import __version__, apps, config, keys, system
 from .engine import Engine, EngineError
 
 # ---------------------------------------------------------------- look
@@ -585,7 +585,12 @@ class Window(QMainWindow):
         v.addLayout(self.apps_box)
         add = QPushButton("＋  Add an app")
         add.setCursor(Qt.PointingHandCursor)
-        add.clicked.connect(lambda: self._add_app_row("", "", "", 0))
+        add_menu = QMenu(add)
+        for name, title, prog in apps.PRESETS:
+            add_menu.addAction(name, lambda n=name, t=title, p=prog: self._add_preset(n, t, p))
+        add_menu.addSeparator()
+        add_menu.addAction("Other app…", lambda: self._add_app_row("", "", "", 0))
+        add.setMenu(add_menu)
         v.addWidget(add, alignment=Qt.AlignLeft)
         tip = Card(pad=16)
         tip.lay.addWidget(label("💡  <b>Window title</b>: a word from the app's window title, e.g. “Visual Studio "
@@ -597,6 +602,13 @@ class Window(QMainWindow):
         v.addStretch()
         self.app_rows = []
         return page
+
+    def _add_preset(self, name, title, prog):
+        if name in self._app_names():
+            QMessageBox.information(self, "Apps", f"{name} is already in your apps.")
+            return
+        self._add_app_row(name, title, prog, 0)
+        self._refresh_action_choices()
 
     def _add_app_row(self, name, title, program, slot):
         card = Card(pad=14, spacing=8)
@@ -831,7 +843,7 @@ class Window(QMainWindow):
 
     def _form_to_config(self):
         c = copy.deepcopy(self.cfg)
-        apps = {}
+        app_map = {}
         for _, n, t, p, s in self.app_rows:
             name = n.text().strip()
             if name:
@@ -840,14 +852,14 @@ class Window(QMainWindow):
                     entry["program"] = p.text().strip()
                 if s.value():
                     entry["slot"] = s.value()
-                apps[name] = entry
-        c.apps = apps
+                app_map[name] = entry
+        c.apps = app_map
         for key, combo in self.combos.items():
             a = combo.currentData() or "none"
             if a == KEYS_CHOICE:
                 k = self.key_edits[key].text().strip().lower().replace(" ", "")
                 a = f"keys:{k}" if k else "none"
-            if a.startswith("app:") and a[4:] not in apps:
+            if a.startswith("app:") and a[4:] not in app_map:
                 a = "none"
             c.gestures[key] = a
         c.swipe_distance = c.swipe_distance_vertical = self.sens.value() / 100

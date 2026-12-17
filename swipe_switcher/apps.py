@@ -33,6 +33,42 @@ KNOWN = {
         "linux": ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],
         "flatpak": "com.google.Chrome",
     },
+    "brave": {
+        "match": ("brave", "brave browser", "brave-browser"),
+        "procs": ("brave.exe", "brave", "brave-browser", "brave-browser-stable"),
+        "classes": ("brave-browser",),
+        "win": [r"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe",
+                r"%ProgramFiles(x86)%\BraveSoftware\Brave-Browser\Application\brave.exe",
+                r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"],
+        "linux": ["brave-browser", "brave-browser-stable", "brave"],
+        "flatpak": "com.brave.Browser",
+    },
+    "edge": {
+        "match": ("edge", "microsoft edge", "msedge"),
+        "procs": ("msedge.exe", "msedge", "microsoft-edge", "microsoft-edge-stable"),
+        "classes": ("microsoft-edge",),
+        "win": [r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+                r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"],
+        "linux": ["microsoft-edge", "microsoft-edge-stable"],
+        "flatpak": "com.microsoft.Edge",
+    },
+    "firefox": {
+        "match": ("firefox", "mozilla firefox"),
+        "procs": ("firefox.exe", "firefox", "firefox-bin"),
+        "classes": ("firefox",),
+        "win": [r"%ProgramFiles%\Mozilla Firefox\firefox.exe",
+                r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe"],
+        "linux": ["firefox"],
+        "flatpak": "org.mozilla.firefox",
+    },
+    "spotify": {
+        "match": ("spotify",),
+        "procs": ("spotify.exe", "spotify"),
+        "classes": ("spotify",),
+        "win": [r"%APPDATA%\Spotify\Spotify.exe"],
+        "linux": ["spotify"],
+        "flatpak": "com.spotify.Client",
+    },
     "code": {
         "match": ("vs code", "vscode", "code", "visual studio code"),
         "procs": ("code.exe", "code"),
@@ -44,6 +80,17 @@ KNOWN = {
         "flatpak": "com.visualstudio.code",
     },
 }
+
+
+# ready-made apps for the Apps page: (name, window title, program)
+PRESETS = [
+    ("Chrome", "Google Chrome", "chrome"),
+    ("Brave", "Brave", "brave"),
+    ("Edge", "Microsoft Edge", "msedge"),
+    ("Firefox", "Mozilla Firefox", "firefox"),
+    ("VS Code", "Visual Studio Code", "code"),
+    ("Spotify", "Spotify", "spotify"),
+]
 
 
 def profile(name, app):

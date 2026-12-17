@@ -1,7 +1,10 @@
 **Download:** `SwipeSwitcher-windows.zip` (Windows 10/11) or `SwipeSwitcher-linux.tar.gz` (Linux).
 Step-by-step instructions are inside each download (README.txt).
 
-**New in 0.4.2:** closing the window quits the app completely, so nothing is left in the tray or running in the
+**New in 0.4.3:** Brave support: pick "Open Brave" for any gesture (Gestures page). "Add an app" now offers
+ready-made apps: Chrome, Brave, Edge, Firefox, VS Code, Spotify.
+
+**0.4.2:** closing the window quits the app completely, so nothing is left in the tray or running in the
 background. Opening it again while it's running brings the open window forward instead of starting a second copy.
 
 **0.4.1:** 👍 and 🤟 now really open VS Code and Chrome. The open window is found by its program and maximised,

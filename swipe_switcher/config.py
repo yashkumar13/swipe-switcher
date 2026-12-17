@@ -8,7 +8,7 @@ import sys
 
 @dataclasses.dataclass
 class Config:
-    version: int = 5                  # bump when defaults change: older files are replaced
+    version: int = 6                  # bump when defaults change: older files are replaced
     camera: int = 0
     frame_width: int = 640
     frame_height: int = 480
@@ -52,6 +52,7 @@ class Config:
     apps: dict = dataclasses.field(default_factory=lambda: {
         "VS Code": {"title": "Visual Studio Code", "program": "code"},
         "Chrome": {"title": "Google Chrome", "program": "chrome"},
+        "Brave": {"title": "Brave", "program": "brave"},
     })
 
 
@@ -73,6 +74,9 @@ def load():
                 data = json.load(f)
             if data.get("version", 1) == 4:
                 data = _from_v4(data)
+            if data.get("version", 1) == 5:
+                data.setdefault("apps", {}).setdefault("Brave", {"title": "Brave", "program": "brave"})
+                data["version"] = 6
             if data.get("version", 1) >= Config.version:
                 known = {f.name for f in dataclasses.fields(Config)}
                 cfg = Config(**{k: v for k, v in data.items() if k in known})

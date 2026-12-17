@@ -32,7 +32,7 @@ def test_v4_config_drops_slots(tmp_path, monkeypatch):
         "VS Code": {"title": "Visual Studio Code", "slot": 1},
         "Chrome": {"title": "Google Chrome", "slot": 2}}}))
     cfg = config.load()
-    assert cfg.version == 5 and cfg.cooldown == 0.9
+    assert cfg.version == 6 and cfg.cooldown == 0.9
     assert cfg.apps["Chrome"] == {"title": "Google Chrome", "program": "chrome"}
     assert cfg.apps["VS Code"] == {"title": "Visual Studio Code", "program": "code"}
 
@@ -73,3 +73,29 @@ def test_x11_finds_by_class(monkeypatch):
     assert apps.x11_find("Google Chrome", apps.KNOWN["chrome"]["classes"]) == "0x03"
     assert apps.x11_find("Visual Studio Code", apps.KNOWN["code"]["classes"]) == "0x02"
     assert apps.x11_find("Spotify", ("spotify",)) is None
+
+
+def test_brave_and_other_browsers_known():
+    assert apps.profile("Brave", {"title": "Brave", "program": "brave"}) is apps.KNOWN["brave"]
+    assert apps.profile("Edge", {"program": "msedge"}) is apps.KNOWN["edge"]
+    assert apps.profile("Firefox", {"title": "Mozilla Firefox"}) is apps.KNOWN["firefox"]
+    for name, title, prog in apps.PRESETS:
+        assert apps.profile(name, {"title": title, "program": prog}) in apps.KNOWN.values()
+
+
+def test_x11_finds_brave(monkeypatch):
+    monkeypatch.setattr(apps, "x11_windows", lambda: [
+        ("0x03", "google-chrome.google-chrome", "New Tab - Google Chrome"),
+        ("0x04", "brave-browser.brave-browser", "New Tab - Brave"),
+    ])
+    assert apps.x11_find("Brave", apps.KNOWN["brave"]["classes"]) == "0x04"
+    assert apps.x11_find("Google Chrome", apps.KNOWN["chrome"]["classes"]) == "0x03"
+
+
+def test_v5_config_gets_brave(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config, "config_path", lambda: str(path))
+    path.write_text(json.dumps({"version": 5, "gestures": {"love_you": "app:Chrome"},
+                                "apps": {"Chrome": {"title": "Google Chrome", "program": "chrome"}}}))
+    cfg = config.load()
+    assert cfg.apps["Brave"]["program"] == "brave" and cfg.gestures["love_you"] == "app:Chrome"
