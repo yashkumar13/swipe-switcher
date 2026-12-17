@@ -7,6 +7,7 @@ import threading
 
 from PySide6.QtCore import (Property, QEasingCurve, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
                             Signal)
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect,
@@ -659,7 +660,7 @@ class Window(QMainWindow):
         sysc = Card(pad=22, spacing=16)
         sysc.lay.addWidget(label("System", "h2"))
         self.autostart = self._toggle_row(sysc, "Start with my computer",
-                                          "Runs in the background (tray) when you log in")
+                                          "Opens Swipe Switcher (minimised) and starts it when you log in")
         btns = QHBoxLayout()
         if sys.platform == "win32" or sys.platform.startswith("linux"):
             menu = QPushButton("Add to Start menu" if sys.platform == "win32" else "Add to apps menu")
@@ -989,17 +990,9 @@ class Window(QMainWindow):
         self.activateWindow()
 
     def closeEvent(self, ev):
-        if self.tray and not self.quitting:
-            ev.ignore()
-            self.hide()
-            if not getattr(self, "_told", False):
-                self.tray.showMessage("Swipe Switcher", "Still here in the tray. Right-click it to quit.",
-                                      QSystemTrayIcon.Information, 4000)
-                self._told = True
-            return
-        self._shutdown()
+        # closing the window quits the app: nothing keeps running in the background or the tray
         ev.accept()
-        QApplication.quit()
+        self.quit()
 
     def quit(self):
         self.quitting = True
@@ -1007,6 +1000,8 @@ class Window(QMainWindow):
         QApplication.quit()
 
     def _shutdown(self):
+        if self.tray:
+            self.tray.hide()  # take the icon away now (Windows leaves dead icons until hovered)
         if self.stop_event:
             self.stop_event.set()
         if self.thread:
@@ -1030,12 +1025,36 @@ def main():
                 system.add_to_app_menu()
             except Exception:
                 pass
+    # one copy only: opening it again brings the running window forward instead of a 2nd/3rd copy
+    server = single_instance()
+    if server is None:
+        sys.exit(0)
     start_hidden = "--tray" in sys.argv or "--minimized" in sys.argv
     win = Window(start_hidden=start_hidden)
-    if not (start_hidden and win.tray):
+    server.newConnection.connect(lambda: (server.nextPendingConnection(), win._show_window()))
+    if start_hidden:
+        win.showMinimized()
+    else:
         win.show()
     app.aboutToQuit.connect(win._shutdown)
-    sys.exit(app.exec())
+    code = app.exec()
+    server.close()
+    os._exit(code)  # don't let a stuck camera thread keep the process alive
+
+
+def single_instance():
+    """Listen as the one running copy, or poke the running copy and return None."""
+    name = "swipe-switcher-" + "".join(ch for ch in (os.environ.get("USERNAME") or os.environ.get("USER") or "me")
+                                       if ch.isalnum())
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if sock.waitForConnected(300):
+        sock.disconnectFromServer()
+        return None
+    QLocalServer.removeServer(name)  # left over from a crash
+    server = QLocalServer()
+    server.listen(name)
+    return server
 
 
 if __name__ == "__main__":

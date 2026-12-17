@@ -20,7 +20,7 @@ HOW TO USE
 - V sign + swipe right / left = next / previous browser tab.
 - Hold THUMBS UP for half a second = VS Code.  Hold "I LOVE YOU" sign (thumb+index+pinky) = Chrome.
 - Going the other way right after a swipe? Pause first, or close your hand while bringing it back.
-- PAUSE button stops it. Closing the window keeps it in the tray (bottom right); right-click the tray icon to quit.
+- PAUSE button stops it. Closing the window quits the app completely: nothing stays in the tray or the background.
 
 CHANGE THINGS
 - Gestures tab: pick what each gesture does, then Save.
