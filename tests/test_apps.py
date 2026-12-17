@@ -32,7 +32,7 @@ def test_v4_config_drops_slots(tmp_path, monkeypatch):
         "VS Code": {"title": "Visual Studio Code", "slot": 1},
         "Chrome": {"title": "Google Chrome", "slot": 2}}}))
     cfg = config.load()
-    assert cfg.version == 6 and cfg.cooldown == 0.9
+    assert cfg.version == 7 and cfg.cooldown == 0.9
     assert cfg.apps["Chrome"] == {"title": "Google Chrome", "program": "chrome"}
     assert cfg.apps["VS Code"] == {"title": "Visual Studio Code", "program": "code"}
 

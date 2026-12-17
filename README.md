@@ -37,6 +37,7 @@ The first start downloads the hand model (~8 MB); after that it runs offline. Fu
 | ✌️ V sign | swipe → / ← | next / previous tab (Chrome, Edge, Firefox, VS Code…) |
 | 👍 thumbs up | hold still ½ s | VS Code to the front, maximised |
 | 🤟 "I love you" (thumb + index + pinky) | hold still ½ s | Chrome to the front, maximised |
+| 👎 thumbs down | hold still 1 s | lock the computer (like Windows+L) |
 
 **How to swipe:** show your open hand to the camera for a moment, then make one quick, straight move across about
 a fifth of the picture. To go again the other way, pause first, or close your hand while bringing it back.
@@ -89,7 +90,7 @@ created on first run. Edit `"gestures"`:
   "right": "next_window", "left": "prev_window",
   "down": "minimize_all", "up": "restore_all",
   "tab_right": "next_tab", "tab_left": "prev_tab",
-  "thumbs_up": "app:VS Code", "love_you": "app:Chrome"
+  "thumbs_up": "app:VS Code", "love_you": "app:Chrome", "thumbs_down": "lock_screen"
 },
 "apps": {
   "VS Code": {"title": "Visual Studio Code", "program": "code"},
@@ -97,7 +98,7 @@ created on first run. Edit `"gestures"`:
 }
 ```
 Actions: `next_window`, `prev_window`, `next_tab`, `prev_tab`, `minimize_all`, `restore_all`,
-`app:<name in apps>`, `keys:<any shortcut, e.g. ctrl+shift+t>`, `none`.
+`lock_screen`, `app:<name in apps>`, `keys:<any shortcut, e.g. ctrl+shift+t>`, `none`.
 Apps: `title` is part of the window title; `program` is how to start the app when it isn't open (`chrome`, `code`,
 `spotify` or a full path). The open window is found by its program or title and maximised. `slot` (optional, Linux
 Wayland only) is its dock position, used when it's already running.

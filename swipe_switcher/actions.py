@@ -4,6 +4,7 @@ Actions:
   next_window / prev_window   Alt+Tab / Alt+Shift+Tab (quick swipes in a row keep Alt held)
   next_tab / prev_tab         Ctrl+Tab / Ctrl+Shift+Tab
   minimize_all / restore_all  hide every window / bring them all back
+  lock_screen                 lock the computer (like Windows+L)
   app:<name>                  bring that app (from "apps") to the front, maximised; start it if needed
   keys:<combo>                press any shortcut, e.g. keys:ctrl+shift+t
   none                        do nothing
@@ -26,7 +27,7 @@ DESKTOP_KEYS = {
     "gnome": ("super+d", "super+up"),
 }
 GNOME_LIKE = ("gnome", "ubuntu", "unity", "pop", "budgie")
-ACTIONS = ("next_window", "prev_window", "next_tab", "prev_tab", "minimize_all", "restore_all", "none")
+ACTIONS = ("next_window", "prev_window", "next_tab", "prev_tab", "minimize_all", "restore_all", "lock_screen", "none")
 
 
 def gnome_binding(name):
@@ -116,6 +117,8 @@ class Actions:
             self._minimize_all()
         elif action == "restore_all":
             self._restore_all()
+        elif action == "lock_screen":
+            self._lock()
         elif action.startswith("app:"):
             self._focus_app(action[4:])
         elif action.startswith("keys:"):
@@ -177,6 +180,25 @@ class Actions:
             return
         if self.focus.bring(name, app):
             self.minimized = False
+
+    def _lock(self):
+        """Windows+L. Windows ignores a faked Win+L, so call its lock function; Linux asks the session."""
+        self._let_go_alt()
+        self.log("Lock screen")
+        if not self.keys:
+            return
+        if self.kind == "windows":
+            import ctypes
+            ctypes.windll.user32.LockWorkStation()
+            return
+        for cmd in (["loginctl", "lock-session"], ["xdg-screensaver", "lock"]):
+            if shutil.which(cmd[0]):
+                try:
+                    if subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0:
+                        return
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        self.keys.combo("super+l")
 
     def _let_go_alt(self):
         if self.alt_held:

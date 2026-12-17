@@ -8,10 +8,10 @@ import cv2
 from . import keys
 from .actions import Actions
 from .camera import Camera
-from .gestures import LOVE_YOU, OPEN, THUMBS_UP, TWO, GestureDetector, palm_center
+from .gestures import LOVE_YOU, OPEN, THUMBS_DOWN, THUMBS_UP, TWO, GestureDetector, palm_center
 from .tracker import HandTracker
 
-POSE_TEXT = {OPEN: "open hand", TWO: "V sign", THUMBS_UP: "thumbs up", LOVE_YOU: "I love you sign"}
+POSE_TEXT = {OPEN: "open hand", TWO: "V sign", THUMBS_UP: "thumbs up", LOVE_YOU: "I love you sign", THUMBS_DOWN: "thumbs down"}
 COLORS = {OPEN: (0, 220, 0), TWO: (255, 170, 0)}
 GREY, YELLOW = (150, 150, 150), (0, 230, 255)
 

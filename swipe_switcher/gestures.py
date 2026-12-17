@@ -5,6 +5,7 @@ Swipes (hand shape held before and during the move):
   V sign     -> TAB_RIGHT / TAB_LEFT
 Holds (shape held still for a moment, recognised by the trained model):
   thumbs up  -> THUMBS_UP     "I love you" sign (thumb + index + pinky) -> LOVE_YOU
+  thumbs down -> THUMBS_DOWN (held twice as long: it locks the screen by default)
 What each gesture does is set in the config ("gestures"), see actions.py.
 """
 
@@ -19,11 +20,13 @@ PALM = (0, 5, 9, 13, 17)                          # wrist + finger bases
 RIGHT, LEFT, UP, DOWN = "right", "left", "up", "down"
 TAB_RIGHT, TAB_LEFT = "tab_right", "tab_left"
 OPEN, TWO, THUMBS_UP, LOVE_YOU, OTHER = "open", "two", "thumbs_up", "love_you", "other"
-HOLD_POSES = (THUMBS_UP, LOVE_YOU)
+THUMBS_DOWN = "thumbs_down"
+HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN)
+LONG_HOLD = (THUMBS_DOWN,)  # need 2x hold_time: harder to do by accident
 SWIPE_POSES = (OPEN, TWO)
 
 # MediaPipe Gesture Recognizer labels -> our hand shapes
-MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU}
+MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN}
 
 
 def resolve_pose(label, score, fallback, min_score=0.5):
@@ -154,7 +157,7 @@ class GestureDetector:
             if speed > c.still_speed * 2:
                 self.hold_since = t
             return None
-        if t - self.hold_since >= c.hold_time:
+        if t - self.hold_since >= c.hold_time * (2 if pose in LONG_HOLD else 1):
             self.hold_fired = True
             self.history.clear()
             return pose

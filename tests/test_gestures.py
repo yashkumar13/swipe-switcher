@@ -261,3 +261,31 @@ def test_unsure_thumbs_up_does_not_open_apps():
         out += [r] if r else []
         t += 1 / FPS
     assert out == []
+
+
+def test_thumbs_down_needs_a_full_second():
+    from swipe_switcher.gestures import THUMBS_DOWN
+    assert resolve_pose("Thumb_Down", 0.8, OTHER) == (THUMBS_DOWN, True)
+    d = SwipeDetector(Config())
+    assert feed(d, [(0.5, 0.5)] * 24, pose=THUMBS_DOWN, hold=0.0) == []           # 0.8 s: not yet
+    d = SwipeDetector(Config())
+    assert feed(d, [(0.5, 0.5)] * 45, pose=THUMBS_DOWN, hold=0.0) == [THUMBS_DOWN]  # 1.5 s: once
+
+
+def test_thumbs_down_locks_on_linux(monkeypatch):
+    import subprocess
+    from swipe_switcher import actions as act
+    ran = []
+    monkeypatch.setattr(act.shutil, "which", lambda c: "/usr/bin/" + c)
+    monkeypatch.setattr(act.subprocess, "run",
+                        lambda cmd, **k: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+
+    class K:
+        pressed = []
+        def combo(self, c): self.pressed.append(c)
+        def down(self, k): pass
+        def up(self, k): pass
+    k = K()
+    a = act.Actions(Config(), k, "x11", log=lambda *_: None)
+    assert a.handle("thumbs_down") == "lock_screen"
+    assert ["loginctl", "lock-session"] in ran and k.pressed == []

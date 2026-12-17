@@ -1,7 +1,10 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.0:** real installers (Windows setup wizard with Start-menu + desktop shortcuts and an uninstaller;
+**New in 0.5.1:** 👎 thumbs down held for 1 second locks the computer, like Windows+L (Windows and Linux).
+Change it in Gestures like any other.
+
+**0.5.0:** real installers (Windows setup wizard with Start-menu + desktop shortcuts and an uninstaller;
 a .deb for Linux that also sets up key access on Wayland), in-app updates ("Update now"), and a proper app icon.
 
 **0.4.3:** Brave support: pick "Open Brave" for any gesture (Gestures page). "Add an app" now offers

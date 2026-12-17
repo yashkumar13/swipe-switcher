@@ -33,12 +33,13 @@ GESTURES = [  # (config key, emoji, title, how, tint)
     ("tab_left", "✌️", "V sign → left", "Two fingers", "#f59e0b"),
     ("thumbs_up", "👍", "Thumbs up", "Hold ½ second", "#ec4899"),
     ("love_you", "🤟", "Love-you sign", "Hold ½ second", "#06b6d4"),
+    ("thumbs_down", "👎", "Thumbs down", "Hold 1 second", "#ef4444"),
 ]
 ACTION_NAMES = {
     "next_window": "Next window", "prev_window": "Previous window",
     "next_tab": "Next tab", "prev_tab": "Previous tab",
     "minimize_all": "Minimise all windows", "restore_all": "Bring all windows back",
-    "none": "Do nothing",
+    "lock_screen": "Lock the computer (Win+L)", "none": "Do nothing",
 }
 KEYS_CHOICE = "keys:"
 
