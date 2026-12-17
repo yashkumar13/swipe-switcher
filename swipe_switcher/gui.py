@@ -11,7 +11,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QDesktopServices, QAction, QBrush, QColor, QFont, QFontDatabase, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QRadialGradient)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect,
-                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
+                               QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
                                QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
@@ -369,7 +369,8 @@ class Window(QMainWindow):
         self.setWindowTitle("Swipe Switcher")
         self.setWindowIcon(make_icon())
         self.resize(1040, 700)
-        self.setMinimumSize(880, 600)
+        self.setMinimumSize(640, 480)
+        self._quick_cols = 4
         self.setStyleSheet(STYLE)
         self._build()
         self._build_tray()
@@ -461,6 +462,7 @@ class Window(QMainWindow):
         bv.setSpacing(16)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sc.setWidget(body)
         ov.addWidget(sc, 1)
         return outer, bv
@@ -480,11 +482,12 @@ class Window(QMainWindow):
         self.banner.lay.addLayout(bh)
         self.banner.hide()
         v.addWidget(self.banner)
-        row = QHBoxLayout()
+        row = QBoxLayout(QBoxLayout.LeftToRight)
         row.setSpacing(16)
+        self.home_row = row
 
         ctl = Card(glow=True, pad=26)
-        ctl.setMinimumWidth(300)
+        ctl.setMinimumWidth(260)
         top = QHBoxLayout()
         top.addWidget(label("Gesture control", "h2"))
         top.addStretch()
@@ -532,6 +535,7 @@ class Window(QMainWindow):
         ch.addWidget(self.show_cam)
         cam.lay.addLayout(ch)
         self.preview = Preview()
+        self.preview.setMinimumSize(240, 180)
         cam.lay.addWidget(self.preview, 1)
         cam.lay.addWidget(label("Turn the preview on to see what it sees, and why a move didn't count. "
                                 "Off saves CPU.", "faint", wrap=True))
@@ -547,6 +551,32 @@ class Window(QMainWindow):
         v.addWidget(quick)
         return page
 
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._reflow()
+
+    def _reflow(self):
+        """Fit the pages to the window width: stack cards and use fewer columns when narrow."""
+        w = self.width()
+        if hasattr(self, "home_row"):
+            d = QBoxLayout.LeftToRight if w >= 980 else QBoxLayout.TopToBottom
+            if self.home_row.direction() != d:
+                self.home_row.setDirection(d)
+        cols = 4 if w >= 1250 else 2 if w >= 760 else 1
+        if hasattr(self, "quick_grid") and cols != self._quick_cols:
+            self._quick_cols = cols
+            self._fill_quick()
+        if getattr(self, "gesture_cards", None):
+            gc = 2 if w >= 900 else 1
+            if getattr(self, "_gesture_cols", 2) != gc:
+                self._gesture_cols = gc
+                for c in self.gesture_cards:
+                    self.gesture_grid.removeWidget(c)
+                for i, c in enumerate(self.gesture_cards):
+                    self.gesture_grid.addWidget(c, i // gc, i % gc)
+                for c in range(2):
+                    self.gesture_grid.setColumnStretch(c, 1 if c < gc else 0)
+
     def _fill_quick(self):
         while self.quick_grid.count():
             w = self.quick_grid.takeAt(0).widget()
@@ -561,10 +591,13 @@ class Window(QMainWindow):
             th.addWidget(e)
             tv = QVBoxLayout()
             tv.setSpacing(1)
-            tv.addWidget(label(title, None))
-            tv.addWidget(label(self._action_text(self.cfg.gestures.get(key, "none")), "faint"))
+            tv.addWidget(label(title, None, wrap=True))
+            tv.addWidget(label(self._action_text(self.cfg.gestures.get(key, "none")), "faint", wrap=True))
             th.addLayout(tv, 1)
-            self.quick_grid.addWidget(tile, i // 4, i % 4)
+            cols = self._quick_cols
+            self.quick_grid.addWidget(tile, i // cols, i % cols)
+        for c in range(4):
+            self.quick_grid.setColumnStretch(c, 1 if c < self._quick_cols else 0)
 
     def _gestures_page(self):
         page, v = self._page("Gestures", "Choose what each gesture does.", save=True)
@@ -572,6 +605,7 @@ class Window(QMainWindow):
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(16)
         self.combos, self.key_edits = {}, {}
+        self.gesture_grid, self.gesture_cards = grid, []
         for i, (key, emoji, title, how, tint) in enumerate(GESTURES):
             card = Card(pad=18, spacing=12)
             top = QHBoxLayout()
@@ -597,6 +631,7 @@ class Window(QMainWindow):
             card.lay.addWidget(combo)
             card.lay.addWidget(edit)
             grid.addWidget(card, i // 2, i % 2)
+            self.gesture_cards.append(card)
             self.combos[key], self.key_edits[key] = combo, edit
         v.addLayout(grid)
         v.addStretch()
