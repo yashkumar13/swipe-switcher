@@ -26,6 +26,10 @@ THUMBS_DOWN, FIST, POINT_UP = "thumbs_down", "fist", "point_up"
 HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN, FIST, POINT_UP)
 LONG_HOLD = (THUMBS_DOWN, FIST)  # need 2x hold_time: harder to do by accident
 HOLD_MIN_SCORE = 0.65            # hold signs fire actions while still: the model must be sure
+AXIS_SWITCH_TIME = (1.0, 2.0)   # s: after up/down, left/right waits 1 s; after left/right, up/down waits 2 s
+                                # (the arm drops and gets lifted back between sideways swipes)
+VERTICAL_CROSS = 0.4            # up/down must be straighter than left/right (arm swings arc)
+VERTICAL_EXTRA = 1.25           # and a bit longer
 FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand coming back, not a lock
 SWIPE_POSES = (OPEN, TWO)
 
@@ -222,8 +226,14 @@ class GestureDetector:
             main, cross, axis, need = dx, dy, 1, c.swipe_distance
             direction = RIGHT if dx > 0 else LEFT
         else:
-            main, cross, axis, need = dy, dx, 2, c.swipe_distance_vertical
+            main, cross, axis, need = dy, dx, 2, c.swipe_distance_vertical * VERTICAL_EXTRA
             direction = DOWN if dy > 0 else UP
+
+        # left/right swipes swing the arm in an arc and the arm drops after: no up/down (minimise /
+        # restore) right after a sideways swipe, and no sideways right after up/down
+        if self.last_dir and _axis(self.last_dir) != axis and t - self.last_swipe_t < AXIS_SWITCH_TIME[axis - 1]:
+            self.reason = "just swiped the other way: wait a moment"
+            return None
 
         # going the other way right after a swipe is usually the hand coming back:
         # it only counts once the hand has paused, and it has to be a bigger, clearer move
@@ -234,7 +244,7 @@ class GestureDetector:
         if abs(main) < need:
             self.reason = f"too short ({abs(main):.2f} of {need:.2f})" if abs(main) > need / 2 else ""
             return None
-        if abs(cross) > abs(main) * c.max_cross_ratio:
+        if abs(cross) > abs(main) * (min(c.max_cross_ratio, VERTICAL_CROSS) if axis == 2 else c.max_cross_ratio):
             self.reason = "too diagonal"
             return None
         # one clean stroke, not a wave: the path is not much longer than the distance covered
@@ -288,6 +298,10 @@ def _closing(h, shape_matters=True):
 
 
 SwipeDetector = GestureDetector  # old name
+
+
+def _axis(d):
+    return 2 if d in (UP, DOWN) else 1
 
 
 def _opposite(a, b):

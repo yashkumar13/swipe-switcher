@@ -366,3 +366,22 @@ def test_real_swipe_down_still_works_with_openness():
         out += [r] if r else []
         t += 1 / FPS
     assert out == [DOWN]
+
+
+def test_left_right_left_never_minimises():
+    """Back-and-forth sideways swipes with the arm arcing and dropping between them: only left/right fire."""
+    d = SwipeDetector(Config())
+    out = feed(d, line(0.2, 0.45, 0.8, 0.55, 0.3))                                 # right, arcing down
+    out += feed(d, line(0.8, 0.55, 0.8, 0.85, 0.25), hold=0.4, start=0.75)         # arm drops after it
+    out += feed(d, line(0.8, 0.5, 0.2, 0.42, 0.3), hold=0.4, start=1.6)            # left, arcing up
+    out += feed(d, line(0.2, 0.42, 0.2, 0.12, 0.25), hold=0.4, start=2.4)          # hand lifts after it
+    out += feed(d, line(0.2, 0.5, 0.8, 0.5, 0.3), hold=0.4, start=3.2)             # right again
+    assert out == [RIGHT, LEFT, RIGHT]
+
+
+def test_diagonal_arc_is_not_up_or_down():
+    assert run(line(0.4, 0.3, 0.6, 0.65, 0.3))[0] == []      # mostly down but 0.2 sideways: too curved
+
+
+def test_minimise_still_works_on_its_own():
+    assert run(line(0.5, 0.25, 0.52, 0.65, 0.3))[0] == [DOWN]

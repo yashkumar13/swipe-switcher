@@ -1,7 +1,11 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.4:** closing your hand into a fist no longer counts as a swipe down (it used to minimise everything).
+**New in 0.5.5:** swiping left and right back and forth no longer minimises / restores windows. After a sideways
+swipe, up/down wait 2 seconds (your arm drops and lifts between swipes), and up/down must be straighter and a bit
+longer than sideways swipes.
+
+**0.5.4:** closing your hand into a fist no longer counts as a swipe down (it used to minimise everything).
 
 **0.5.3:** ☝️ index finger up (held ½ s) opens the browser, Chrome or Brave (it was 🤟, now free to assign).
 ✊ upright closed fist (knuckles to the camera, wrist below) held for 1 second locks the computer, like Windows+L.
