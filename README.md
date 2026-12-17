@@ -1,7 +1,24 @@
-# Swipe Switcher
+<p align="center"><img src="swipe_switcher/assets/icon.png" width="96" alt=""/></p>
+<h1 align="center">Swipe Switcher</h1>
+<p align="center"><b>Control your PC with hand gestures.</b> Wave at your webcam to switch windows, minimise everything,<br/>
+flip browser tabs, open apps or lock the screen. Windows 10/11 and Linux (X11 + Wayland), fully offline.</p>
 
-Control your windows with hand gestures in front of the webcam. Windows 10/11 and Linux (X11 + Wayland).
-Runs fully offline: MediaPipe's trained hand-gesture model on the CPU (~10 ms a frame).
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/yashkumar13/swipe-switcher?style=for-the-badge&color=6d6afe" alt="Latest release"/></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/downloads/yashkumar13/swipe-switcher/total?style=for-the-badge&color=a35cff" alt="Downloads"/></a>
+  <a href="../../actions"><img src="https://img.shields.io/github/actions/workflow/status/yashkumar13/swipe-switcher/build.yml?branch=main&style=for-the-badge&label=build" alt="Build"/></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3ddc97?style=for-the-badge" alt="Platforms"/>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest/download/SwipeSwitcher-Setup.exe"><b>⬇ Windows installer</b></a> &nbsp;·&nbsp;
+  <a href="../../releases/latest"><b>⬇ Linux .deb</b></a>
+</p>
+
+<p align="center"><img src="docs/screenshot-home.png" width="85%" alt="Swipe Switcher app"/></p>
+
+**How it works:** MediaPipe's trained hand-gesture model runs on the CPU (~10 ms a frame), and a tested gesture
+engine turns hand shapes and movements into actions, with guards against accidental triggers.
 
 ## Download and use (no Python needed)
 
