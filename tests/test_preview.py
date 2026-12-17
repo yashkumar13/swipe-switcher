@@ -1,4 +1,13 @@
+import sys
+import types
+
 import numpy as np
+
+if "swipe_switcher.tracker" not in sys.modules:  # CI has no mediapipe: the preview doesn't need it
+    try:
+        import mediapipe  # noqa: F401
+    except ImportError:
+        sys.modules["swipe_switcher.tracker"] = types.SimpleNamespace(HandTracker=None)
 
 from swipe_switcher.config import Config
 from swipe_switcher.engine import draw
