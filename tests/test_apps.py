@@ -139,7 +139,8 @@ def wayland(monkeypatch, is_running, slot):
 def test_wayland_open_app_is_switched_to_through_the_dock(monkeypatch):
     f, keys, started = wayland(monkeypatch, True, 2)
     assert f.bring("Chrome", {"program": "chrome"}) == "focused"
-    assert keys.pressed == ["super+2", "super+up"] and started == []
+    # 0.6.2, owner's request: only bring it to the front. Ubuntu's Super+Up toggles, so it un-maximised windows
+    assert keys.pressed == ["super+2"] and started == []
 
 
 def test_wayland_open_but_not_pinned_does_not_open_a_second_window(monkeypatch):

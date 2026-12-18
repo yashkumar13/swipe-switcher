@@ -4,7 +4,7 @@ Read all of this before you change anything. This file is the project's memory: 
 works, every bug we hit and exactly how it was fixed, and the rules that stop a new feature from breaking an old one.
 
 - Repo: https://github.com/yashkumar13/swipe-switcher (public). Work happens directly on `main`.
-- Current version: **0.6.1** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
+- Current version: **0.6.2** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
 - Releases: https://github.com/yashkumar13/swipe-switcher/releases (CI builds every push to `main`).
 - Download page (a claude.ai artifact the owner uses as the "install page"): slug
   `53f2abb6-704b-447f-8af8-243228dd4142`, https://claude.ai/artifact/BNF4VvyTK1aZDHWryhmZRs
@@ -197,7 +197,7 @@ does. While a hold sign is shown, swipe reasons are suppressed (bug 0.5.9).
 |---|---|---|---|
 | Keys | pynput SendInput | pynput XTest | evdev uinput virtual keyboard (needs /dev/uinput access: udev rule in the .deb, or Settings → Fix key permission) |
 | Minimise / restore all | Win+D (toggle) | `wmctrl -k on/off` | desktop show-desktop keys (GNOME binding read via gsettings; warns if unset) |
-| Find + switch to app | EnumWindows (skips cloaked/tool/owned), match exe name then title; ShowWindow(MAXIMIZE) + SetForegroundWindow after an Alt tap | `wmctrl -lx` by WM_CLASS then title; `-i -a` + maximize | running? (/proc comm) → **Super+N of its pinned dock position** (from `gsettings get org.gnome.shell favorite-apps`, or the manual Slot) then maximise keys; else XWayland via wmctrl; else **show "pin it to your dock", never open a duplicate** |
+| Find + switch to app | EnumWindows (skips cloaked/tool/owned), match exe name then title; ShowWindow(MAXIMIZE) + SetForegroundWindow after an Alt tap | `wmctrl -lx` by WM_CLASS then title; `-i -a` + maximize | running? (/proc stat, zombies ignored) → **Super+N of its pinned dock position** (from `gsettings get org.gnome.shell favorite-apps`, or the manual Slot), **no maximise keys** (0.6.2); else XWayland via wmctrl; else **show "pin it to your dock", never open a duplicate** |
 | Start app | App Paths registry, known paths, PATH (.cmd → sibling exe), detached | PATH / flatpak, `child_env()` | same |
 | New-window mode | start with `--new-window`, wait for a window not in the "before" set, maximise | same with wmctrl | start with `--new-window` |
 | Lock | `LockWorkStation()` (faked Win+L is ignored) | loginctl lock-session → xdg-screensaver → super+l | same |
@@ -313,6 +313,11 @@ skip Z/X states (`test_finished_launcher_is_not_a_running_app`); and `slot_in()`
 installed (GNOME's dock hides them) → `desktop_installed()` check, case-sensitive file names
 (`test_dock_position_skips_pinned_apps_that_are_not_installed`, `test_dock_slot_reads_desktop_files`). (c) The GUI
 threw all logs away → `config.FileLog` writes `swipe-switcher.log` beside config.json (path shown in Settings).
+
+**0.6.2:** Ubuntu: switching to a full-screen Chrome made it smaller → after Super+N the app pressed the maximise
+keys (Super+Up), which Ubuntu's tiling toggles → owner asked for focus only: Wayland presses just Super+N. Windows
+(ShowWindow MAXIMIZE) and X11 (wmctrl add,maximized: idempotent) unchanged. (`test_wayland_open_app_is_switched_to_through_the_dock`
+updated at the owner's request.)
 
 ---
 
