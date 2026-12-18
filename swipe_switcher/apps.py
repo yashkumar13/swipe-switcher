@@ -163,7 +163,8 @@ class AppFocus:
         else:
             if not new and running(p["procs"]):
                 slot = int(app.get("slot") or 0) or dock_slot(p)
-                self.log(f"   {name} is running; dock position {slot or 'unknown'}")
+                self.log(f"   {name} is running; dock position {slot or 'unknown'}"
+                         + ("" if slot else f"; pinned apps: {last_favorites or '(none)'}"))
                 if slot and self.keys:
                     # the dock brings its open window to the front, size untouched. No maximise keys:
                     # Ubuntu's Super+Up toggles and un-maximised a full-screen window (0.6.2)
@@ -286,6 +287,9 @@ def _app_path(exe):
     return None
 
 
+last_favorites = ""  # what gsettings said last time, for the log
+
+
 def dock_slot(p):
     """GNOME / Ubuntu dock: the app's place among the pinned apps (1-10), or 0.
     Super+N then switches to its open window (or starts it)."""
@@ -293,11 +297,14 @@ def dock_slot(p):
     if "gnome" not in desk and "ubuntu" not in desk:
         return 0
     try:
-        out = subprocess.run(["gsettings", "get", "org.gnome.shell", "favorite-apps"],
-                             capture_output=True, text=True, timeout=3, env=child_env()).stdout
-    except (OSError, subprocess.SubprocessError):
-        return 0
-    return slot_in(out, p.get("desktop", ()), desktop_installed)
+        r = subprocess.run(["gsettings", "get", "org.gnome.shell", "favorite-apps"],
+                           capture_output=True, text=True, timeout=3, env=child_env())
+        out = r.stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        out = f"(gsettings failed: {e})"
+    global last_favorites
+    last_favorites = out.strip()
+    return slot_in(out, p.get("desktop", ()), desktop_installed, lambda d: desktop_runs(d, p))
 
 
 # where .desktop files live besides $XDG_DATA_HOME and $XDG_DATA_DIRS (snap / flatpak apps)
@@ -305,18 +312,56 @@ EXTRA_APP_DIRS = ("/var/lib/snapd/desktop", "/var/lib/flatpak/exports/share",
                   "~/.local/share/flatpak/exports/share")
 
 
-def desktop_installed(desktop_id):
-    """Is there a .desktop file for this id? (GNOME's dock hides pinned apps that have none.)"""
+def desktop_file(desktop_id):
+    """Path of the .desktop file for this id, or None."""
     env = child_env()  # without the bundle's own share folder
     dirs = [env.get("XDG_DATA_HOME") or "~/.local/share"]
     dirs += (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(os.pathsep)
     dirs += list(EXTRA_APP_DIRS)
-    names = {desktop_id, desktop_id.replace("-", "/", 1)}  # "kde-foo.desktop" may be kde/foo.desktop
-    return any(os.path.isfile(os.path.join(os.path.expanduser(d), "applications", n))
-               for d in dirs if d for n in names)
+    names = (desktop_id, desktop_id.replace("-", "/", 1))  # "kde-foo.desktop" may be kde/foo.desktop
+    for d in dirs:
+        for n in names:
+            path = os.path.join(os.path.expanduser(d), "applications", n) if d else ""
+            if path and os.path.isfile(path):
+                return path
+    return None
 
 
-def slot_in(favorites, desktop_ids, installed=None):
+def desktop_installed(desktop_id):
+    """Is there a .desktop file for this id? (GNOME's dock hides pinned apps that have none.)"""
+    return desktop_file(desktop_id) is not None
+
+
+def desktop_runs(desktop_id, p):
+    """Does this pinned launcher start the app in profile p? Its file name varies by install
+    (code.desktop, visual-studio-code.desktop...), so look at its main Exec= / StartupWMClass=."""
+    path = desktop_file(desktop_id)
+    if not path:
+        return False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    main = text.split("[Desktop Action", 1)[0]  # the app itself, not its extra actions
+    names = {n.lower().replace(".exe", "") for n in p.get("procs", ()) if n}
+    names |= {os.path.basename(c).lower() for c in p.get("linux", ()) if c}
+    classes = {c.lower() for c in p.get("classes", ()) if c}
+    for line in main.splitlines():
+        key, _, val = line.partition("=")
+        key, val = key.strip(), val.strip()
+        if key == "StartupWMClass" and val.lower() in classes:
+            return True
+        if key == "Exec" and val:
+            words = [w for w in val.split() if "=" not in w and w != "env"]  # skip "env VAR=x"
+            if words and os.path.basename(words[0]).lower() in names:
+                return True
+            if p.get("flatpak") and p["flatpak"] in val.split():
+                return True
+    return False
+
+
+def slot_in(favorites, desktop_ids, installed=None, matches=None):
     """Position (1-10) of the first of desktop_ids among the dock's pinned apps (gsettings'
     favorite-apps output). installed(id): False for ids the dock doesn't show (not installed)."""
     import ast
@@ -330,7 +375,7 @@ def slot_in(favorites, desktop_ids, installed=None):
     ids = {d.lower() for d in desktop_ids}
     shown = 0
     for f in favs:  # file names are case-sensitive (org.gnome.Nautilus.desktop): only compare lowercased
-        if f.lower() in ids:
+        if f.lower() in ids or (matches is not None and matches(f)):
             return shown + 1 if shown < 10 else 0
         if installed is None or installed(f):
             shown += 1

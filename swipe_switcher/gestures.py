@@ -55,6 +55,8 @@ def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
         if label in MODEL_LABELS:
             pose = MODEL_LABELS[label]
             if pose in HOLD_POSES and score < HOLD_MIN_SCORE:
+                if pose == THUMBS_UP and lm is not None and thumbs_up_shape(lm):
+                    return THUMBS_UP, True  # 50-65% sure but the thumb clearly points up (right hand: ~64%, 0.6.4)
                 return OTHER, False
             if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
                 return (FIST if pose == THUMBS_UP else OTHER), False
@@ -76,7 +78,8 @@ def pose_problem(label, score, lm=None, min_score=0.5):
     if pose not in HOLD_POSES or score < min_score:
         return ""
     if score < HOLD_MIN_SCORE:
-        return f"{POSE_NAMES[pose]} not clear ({score:.0%} sure, needs {HOLD_MIN_SCORE:.0%})"
+        hint = ": fingers curled, thumb straight up" if pose == THUMBS_UP else ""
+        return f"{POSE_NAMES[pose]} not clear ({score:.0%} sure, needs {HOLD_MIN_SCORE:.0%}){hint}"
     if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
         return "thumb not pointing straight " + ("up" if pose == THUMBS_UP else "down")
     return ""

@@ -4,7 +4,7 @@ Read all of this before you change anything. This file is the project's memory: 
 works, every bug we hit and exactly how it was fixed, and the rules that stop a new feature from breaking an old one.
 
 - Repo: https://github.com/yashkumar13/swipe-switcher (public). Work happens directly on `main`.
-- Current version: **0.6.3** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
+- Current version: **0.6.4** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
 - Releases: https://github.com/yashkumar13/swipe-switcher/releases (CI builds every push to `main`).
 - Download page (a claude.ai artifact the owner uses as the "install page"): slug
   `53f2abb6-704b-447f-8af8-243228dd4142`, https://claude.ai/artifact/BNF4VvyTK1aZDHWryhmZRs
@@ -17,7 +17,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (79 tests, < 1 s).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (81 tests, < 1 s).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -154,13 +154,14 @@ Positions are the palm centre in the mirrored image, 0..1, y grows downwards.
 
 **Hand shapes.** MediaPipe Gesture Recognizer labels map to poses: Open_Palm→open, Victory→two, Thumb_Up→thumbs_up,
 ILoveYou→love_you, Thumb_Down→thumbs_down, Closed_Fist→fist, Pointing_Up→point_up. `resolve_pose()` adds:
-- hold signs need model score ≥ `HOLD_MIN_SCORE` 0.65, else not "sure";
+- hold signs need model score ≥ `HOLD_MIN_SCORE` 0.65, else not "sure"; **except** "Thumb_Up" at 0.5–0.65 when
+  `thumbs_up_shape()` passes (owner's request, 0.6.4: right hand stuck at 64%);
 - 👍/👎 must pass `thumb_points()` geometry (thumb really up/down), or a fist labelled thumbs-up becomes a fist;
 - ✊ must be upright (`fist_upright()`: wrist below the knuckles), else "other".
 - Fallback finger-geometry pose (`hand_pose`) only counts for swipe shapes and never as "sure".
 - Exception (0.6.1): `thumbs_up_shape()` (4 fingers curled, thumb up ≥ 0.4 palm, within ~40° of vertical, passes
-  `thumb_points`) makes a sure thumbs up when the model said None / Closed_Fist / low score. Never overrides a
-  low-score "Thumb_Up" (that stays unsure) or another confident label.
+  `thumb_points`) makes a sure thumbs up when the model said None / Closed_Fist / low score, or a 0.5–0.65
+  "Thumb_Up". Never overrides another confident label.
 - `pose_problem()` gives the "Didn't count" text for a rejected hold sign; tracker keeps `why` and `raw` (model
   label + score, drawn in the preview).
 
@@ -200,7 +201,7 @@ does. While a hold sign is shown, swipe reasons are suppressed (bug 0.5.9).
 |---|---|---|---|
 | Keys | pynput SendInput | pynput XTest | evdev uinput virtual keyboard (needs /dev/uinput access: udev rule in the .deb, or Settings → Fix key permission) |
 | Minimise / restore all | Win+D (toggle) | `wmctrl -k on/off` | desktop show-desktop keys (GNOME binding read via gsettings; warns if unset) |
-| Find + switch to app | EnumWindows (skips cloaked/tool/owned), match exe name then title; ShowWindow(MAXIMIZE) + SetForegroundWindow after an Alt tap | `wmctrl -lx` by WM_CLASS then title; `-i -a` + maximize | running? (/proc stat, zombies ignored) → **Super+N of its pinned dock position** (from `gsettings get org.gnome.shell favorite-apps`, or the manual Slot), **no maximise keys** (0.6.2); else XWayland via wmctrl; else **show "pin it to your dock", never open a duplicate** |
+| Find + switch to app | EnumWindows (skips cloaked/tool/owned), match exe name then title; ShowWindow(MAXIMIZE) + SetForegroundWindow after an Alt tap | `wmctrl -lx` by WM_CLASS then title; `-i -a` + maximize | running? (/proc stat, zombies ignored) → **Super+N of its pinned dock position** (from `gsettings get org.gnome.shell favorite-apps`, matched by `.desktop` id or by what the launcher's Exec / StartupWMClass runs (`desktop_runs`), or the manual Slot), **no maximise keys** (0.6.2); else XWayland via wmctrl; else **show "pin it to your dock", never open a duplicate** |
 | Start app | App Paths registry, known paths, PATH (.cmd → sibling exe), detached | PATH / flatpak, `child_env()` | same |
 | New-window mode | start with `--new-window`, wait for a window not in the "before" set, maximise | same with wmctrl | start with `--new-window` |
 | Lock | `LockWorkStation()` (faked Win+L is ignored) | loginctl lock-session → xdg-screensaver → super+l | same |
@@ -328,11 +329,19 @@ engage only while steady over 0.1 s, clear history on engaging, renew the window
 landmark jitter (σ 0.004–0.012 per frame: same rate as before). (`test_lifting_the_hand_into_view_is_not_a_swipe`,
 `test_swipe_right_after_lifting_and_a_short_pause_still_works`)
 
+**0.6.4:** (a) right-hand thumbs up stuck at "64% sure, needs 65%" → owner asked: 0.5–0.65 "Thumb_Up" counts when
+`thumbs_up_shape()` confirms (`test_thumbs_up_at_64_percent_counts_when_the_shape_is_clear`; two asserts in
+`test_fist_labelled_thumbs_up_does_not_open_apps` updated at the owner's request, fist-with-thumb-across still
+rejected). (b) VS Code pinned but "pin VS Code to your dock" → its favorite-apps id wasn't one of the known ids →
+`desktop_runs()` matches a pinned launcher by its main Exec program (env/VAR= skipped, flatpak id) or
+StartupWMClass; when not found the log lists the pinned apps (`apps.last_favorites`).
+(`test_pinned_app_found_by_what_its_launcher_runs`)
+
 ---
 
 ## 9. Testing
 
-- `python -m pytest -q tests`: 79 tests. No camera needed: hand paths are simulated frame by frame (30 fps).
+- `python -m pytest -q tests`: 81 tests. No camera needed: hand paths are simulated frame by frame (30 fps).
   `tests/test_gestures.py` covers each guard and old bug; `tests/test_reliability.py` runs 200 noisy, arcing
   swipes per direction (must recognise ≥ 196/200) and real sequences (down-pause-up restores, no minimise in
   left-right-left). On 0.5.6 code it fails with "up: only 166/200".

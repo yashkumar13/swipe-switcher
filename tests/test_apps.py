@@ -236,3 +236,28 @@ def test_finished_launcher_is_not_a_running_app(tmp_path):
         assert not apps.running(("fakeapp-zz",))
     finally:
         p.wait()
+
+
+# ---- 0.6.4: VS Code pinned, but "pin VS Code to your dock" -----------------------------------
+def test_pinned_app_found_by_what_its_launcher_runs(tmp_path, monkeypatch):
+    """The pinned entry's file name isn't always code.desktop: match on the program it starts."""
+    import subprocess
+    apps_dir = tmp_path / "share" / "applications"
+    apps_dir.mkdir(parents=True)
+    (apps_dir / "firefox.desktop").write_text("[Desktop Entry]\nExec=firefox %u\n")
+    (apps_dir / "visual-studio-code.desktop").write_text(
+        "[Desktop Entry]\nName=Visual Studio Code\nExec=/usr/share/code/code --unity-launch %F\n"
+        "[Desktop Action new-empty-window]\nExec=/usr/share/code/code --new-window %F\n")
+    (apps_dir / "vscode-snap.desktop").write_text(
+        "[Desktop Entry]\nExec=env BAMF_DESKTOP_FILE_HINT=/x.desktop /snap/bin/code --force-user-env %F\n")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "share"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(apps, "EXTRA_APP_DIRS", ())
+    for fav, slot in (("['firefox.desktop', 'visual-studio-code.desktop']", 2),
+                      ("['vscode-snap.desktop']", 1),
+                      ("['firefox.desktop']", 0)):
+        monkeypatch.setattr(apps.subprocess, "run",
+                            lambda cmd, out=fav, **k: subprocess.CompletedProcess(cmd, 0, out + "\n", ""))
+        assert apps.dock_slot(apps.KNOWN["code"]) == slot, fav
+    assert apps.dock_slot(apps.KNOWN["chrome"]) == 0                # firefox's launcher isn't Chrome
