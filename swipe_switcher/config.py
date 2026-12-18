@@ -58,6 +58,28 @@ class Config:
     })
 
 
+def log_path():
+    """What the app did (gestures, apps started, errors), next to the settings file."""
+    return os.path.join(os.path.dirname(config_path()), "swipe-switcher.log")
+
+
+class FileLog:
+    """log(text): append a timed line to log_path(). Starts fresh once it passes 1 MB. Never raises."""
+
+    def __init__(self, path=None, limit=1_000_000):
+        self.path, self.limit = path or log_path(), limit
+
+    def __call__(self, *parts):
+        import time
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            mode = "w" if os.path.exists(self.path) and os.path.getsize(self.path) > self.limit else "a"
+            with open(self.path, mode, encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(p) for p in parts) + "\n")
+        except OSError:
+            pass
+
+
 def config_path():
     if sys.platform == "win32":
         base = os.environ.get("APPDATA", os.path.expanduser("~"))

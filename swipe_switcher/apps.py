@@ -163,6 +163,7 @@ class AppFocus:
         else:
             if not new and running(p["procs"]):
                 slot = int(app.get("slot") or 0) or dock_slot(p)
+                self.log(f"   {name} is running; dock position {slot or 'unknown'}")
                 if slot and self.keys:
                     self.keys.combo(f"super+{slot % 10}")  # the dock switches to its open window
                     time.sleep(0.3)
@@ -199,7 +200,7 @@ class AppFocus:
             else:
                 subprocess.Popen(cmd, start_new_session=True, env=child_env(),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.log(f"   starting {os.path.basename(cmd[0]) if cmd[0] != 'flatpak' else cmd[-1]}")
+            self.log(f"   starting {' '.join(cmd)}")
             return True
         except OSError as e:
             self.log(f"   couldn't start {cmd[0]}: {e}")
@@ -296,23 +297,43 @@ def dock_slot(p):
                              capture_output=True, text=True, timeout=3, env=child_env()).stdout
     except (OSError, subprocess.SubprocessError):
         return 0
-    return slot_in(out, p.get("desktop", ()))
+    return slot_in(out, p.get("desktop", ()), desktop_installed)
 
 
-def slot_in(favorites, desktop_ids):
-    """Position (1-10) of the first of desktop_ids in gsettings' favorite-apps output."""
+# where .desktop files live besides $XDG_DATA_HOME and $XDG_DATA_DIRS (snap / flatpak apps)
+EXTRA_APP_DIRS = ("/var/lib/snapd/desktop", "/var/lib/flatpak/exports/share",
+                  "~/.local/share/flatpak/exports/share")
+
+
+def desktop_installed(desktop_id):
+    """Is there a .desktop file for this id? (GNOME's dock hides pinned apps that have none.)"""
+    env = child_env()  # without the bundle's own share folder
+    dirs = [env.get("XDG_DATA_HOME") or "~/.local/share"]
+    dirs += (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(os.pathsep)
+    dirs += list(EXTRA_APP_DIRS)
+    names = {desktop_id, desktop_id.replace("-", "/", 1)}  # "kde-foo.desktop" may be kde/foo.desktop
+    return any(os.path.isfile(os.path.join(os.path.expanduser(d), "applications", n))
+               for d in dirs if d for n in names)
+
+
+def slot_in(favorites, desktop_ids, installed=None):
+    """Position (1-10) of the first of desktop_ids among the dock's pinned apps (gsettings'
+    favorite-apps output). installed(id): False for ids the dock doesn't show (not installed)."""
     import ast
     text = favorites.strip()
     if text.startswith("@as"):
         text = text[3:].strip()
     try:
-        favs = [str(f).lower() for f in ast.literal_eval(text or "[]")]
+        favs = [str(f) for f in ast.literal_eval(text or "[]")]
     except (ValueError, SyntaxError):
         return 0
     ids = {d.lower() for d in desktop_ids}
-    for i, f in enumerate(favs[:10]):
-        if f in ids:
-            return i + 1
+    shown = 0
+    for f in favs:  # file names are case-sensitive (org.gnome.Nautilus.desktop): only compare lowercased
+        if f.lower() in ids:
+            return shown + 1 if shown < 10 else 0
+        if installed is None or installed(f):
+            shown += 1
     return 0
 
 
@@ -323,11 +344,14 @@ def running(procs):
         for pid in os.listdir("/proc"):
             if pid.isdigit():
                 try:
-                    with open(f"/proc/{pid}/comm") as f:
-                        if f.read().strip().lower() in names:
-                            return True
+                    with open(f"/proc/{pid}/stat") as f:
+                        stat = f.read()  # "pid (name) state ..."
                 except OSError:
-                    pass
+                    continue
+                name, _, rest = stat[stat.find("(") + 1:].rpartition(")")
+                # a finished launcher (VS Code's /usr/bin/code script) stays a zombie until reaped: not running
+                if name.lower() in names and rest.split()[:1] not in (["Z"], ["X"]):
+                    return True
     except OSError:
         pass
     return False

@@ -46,6 +46,9 @@ def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
     Hold signs need a surer model, and a thumbs up / down must really have the thumb pointing
     up / down: a fist with the thumb across the knuckles is sometimes labelled "Thumb_Up".
     """
+    if lm is not None and label != "Thumb_Up" and (label in (None, "None", "Closed_Fist") or score < min_score) \
+            and thumbs_up_shape(lm):
+        return THUMBS_UP, True  # the model misses some hands' thumbs up (often the right one): the shape is clear
     if label and score >= min_score:
         if label in MODEL_LABELS:
             pose = MODEL_LABELS[label]
@@ -59,6 +62,35 @@ def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
         if label != "None":
             return OTHER, True  # pointing etc.: clearly not a gesture hand
     return (fallback if fallback in SWIPE_POSES else OTHER), False
+
+
+POSE_NAMES = {THUMBS_UP: "thumbs up", THUMBS_DOWN: "thumbs down", LOVE_YOU: "I love you sign",
+              FIST: "fist", POINT_UP: "pointing up"}
+
+
+def pose_problem(label, score, lm=None, min_score=0.5):
+    """Why a hold sign the model saw doesn't count, for the "Didn't count" line ("" = nothing to say)."""
+    pose = MODEL_LABELS.get(label)
+    if pose not in HOLD_POSES or score < min_score:
+        return ""
+    if score < HOLD_MIN_SCORE:
+        return f"{POSE_NAMES[pose]} not clear ({score:.0%} sure, needs {HOLD_MIN_SCORE:.0%})"
+    if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
+        return "thumb not pointing straight " + ("up" if pose == THUMBS_UP else "down")
+    return ""
+
+
+def thumbs_up_shape(lm):
+    """A clear thumbs up from the hand points alone: all four fingers curled in, the thumb out,
+    pointing (nearly) straight up and well above the knuckles. Same test for either hand."""
+    w = lm[WRIST]
+    if any(_d(lm[tip], w) > _d(lm[joint], w) * 1.1 for tip, joint in FINGERS):
+        return False  # a finger is out
+    palm = _d(w, lm[MIDDLE_BASE]) or 1e-6
+    tip, mcp = lm[THUMB_TIP], lm[2]
+    rise = mcp.y - tip.y
+    return (thumb_points(lm, True) and rise > 0.4 * palm   # thumb out, not tucked
+            and rise > 1.2 * abs(tip.x - mcp.x))           # upright, not lying across the fist
 
 
 def fist_upright(lm):

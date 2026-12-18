@@ -4,7 +4,7 @@ Read all of this before you change anything. This file is the project's memory: 
 works, every bug we hit and exactly how it was fixed, and the rules that stop a new feature from breaking an old one.
 
 - Repo: https://github.com/yashkumar13/swipe-switcher (public). Work happens directly on `main`.
-- Current version: **0.6.0** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
+- Current version: **0.6.1** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
 - Releases: https://github.com/yashkumar13/swipe-switcher/releases (CI builds every push to `main`).
 - Download page (a claude.ai artifact the owner uses as the "install page"): slug
   `53f2abb6-704b-447f-8af8-243228dd4142`, https://claude.ai/artifact/BNF4VvyTK1aZDHWryhmZRs
@@ -17,7 +17,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (69 tests, < 1 s).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (77 tests, < 1 s).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -158,6 +158,11 @@ ILoveYou→love_you, Thumb_Down→thumbs_down, Closed_Fist→fist, Pointing_Up�
 - 👍/👎 must pass `thumb_points()` geometry (thumb really up/down), or a fist labelled thumbs-up becomes a fist;
 - ✊ must be upright (`fist_upright()`: wrist below the knuckles), else "other".
 - Fallback finger-geometry pose (`hand_pose`) only counts for swipe shapes and never as "sure".
+- Exception (0.6.1): `thumbs_up_shape()` (4 fingers curled, thumb up ≥ 0.4 palm, within ~40° of vertical, passes
+  `thumb_points`) makes a sure thumbs up when the model said None / Closed_Fist / low score. Never overrides a
+  low-score "Thumb_Up" (that stays unsure) or another confident label.
+- `pose_problem()` gives the "Didn't count" text for a rejected hold sign; tracker keeps `why` and `raw` (model
+  label + score, drawn in the preview).
 
 **Swipes** (`_swipe`), in order:
 1. Engage first: an open hand / V sign recognised `engage_frames` (3) frames in a row allows swipes for
@@ -299,11 +304,21 @@ wmctrl attempt, otherwise a "pin it to your dock" message and no duplicate; per-
 window" option; .deb depends on wmctrl; updater uses apt. (`test_wayland_open_but_not_pinned_does_not_open_a_second_window`
 and the other tests after the "0.6.0" comment in `test_apps.py`)
 
+**0.6.1:** (a) right-hand thumbs up never recognised (left worked) → the model labels some hands' thumbs up as a
+fist / nothing → `thumbs_up_shape()` geometry rescue. (`test_thumbs_up_counts_with_either_hand_when_the_model_misses_it`,
+`test_shape_check_does_not_turn_other_hands_into_thumbs_up`.) (b) Ubuntu: VS Code pinned, thumbs up recognised, nothing
+opened → `running()` counted zombie processes: `/usr/bin/code` is a script that exits after starting VS Code and
+stays a zombie child of the app, so VS Code looked open forever (also made `test_wayland_starts_program` flaky) →
+skip Z/X states (`test_finished_launcher_is_not_a_running_app`); and `slot_in()` counted pinned apps that aren't
+installed (GNOME's dock hides them) → `desktop_installed()` check, case-sensitive file names
+(`test_dock_position_skips_pinned_apps_that_are_not_installed`, `test_dock_slot_reads_desktop_files`). (c) The GUI
+threw all logs away → `config.FileLog` writes `swipe-switcher.log` beside config.json (path shown in Settings).
+
 ---
 
 ## 9. Testing
 
-- `python -m pytest -q tests`: 69 tests. No camera needed: hand paths are simulated frame by frame (30 fps).
+- `python -m pytest -q tests`: 77 tests. No camera needed: hand paths are simulated frame by frame (30 fps).
   `tests/test_gestures.py` covers each guard and old bug; `tests/test_reliability.py` runs 200 noisy, arcing
   swipes per direction (must recognise ≥ 196/200) and real sequences (down-pause-up restores, no minimise in
   left-right-left). On 0.5.6 code it fails with "up: only 166/200".
@@ -323,7 +338,8 @@ and the other tests after the "0.6.0" comment in `test_apps.py`)
   message only. KDE Wayland: only the manual Slot works (no favorites lookup).
 - GNOME without a show-desktop shortcut: swipe down/up can't work; the app logs the `gsettings` command to set
   Super+D (Ubuntu sets one by default).
-- 0.6.0's dock switching and the 0.5.9 launch fix are not yet confirmed on the owner's Ubuntu PC.
+- 0.6.0's dock switching, the 0.5.9 launch fix and 0.6.1's thumbs-up / VS Code fixes are not yet confirmed on the
+  owner's Ubuntu PC. Ask for `~/.config/swipe-switcher/swipe-switcher.log` if something still fails.
 - Ideas raised, not built: pinch to click, volume/media gestures, per-app profiles, two-hand gestures.
 - The owner's to-dos: pin swipe-switcher on the GitHub profile, add repo topics.
 

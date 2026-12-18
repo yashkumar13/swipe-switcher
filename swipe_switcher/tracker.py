@@ -15,7 +15,7 @@ import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions, vision
 
 from .config import config_path
-from .gestures import hand_pose, hand_size, resolve_pose
+from .gestures import hand_pose, hand_size, pose_problem, resolve_pose
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/gesture_recognizer/"
              "gesture_recognizer/float16/1/gesture_recognizer.task")
@@ -44,6 +44,7 @@ class HandTracker:
             min_tracking_confidence=0.3,  # keep following the hand through fast, blurry moves
         ))
         self.last_ms = -1
+        self.raw = self.why = ""
 
     def find(self, rgb, t_ms, min_size=0.0, min_score=0.5):
         """The biggest (nearest) hand: (landmarks, pose, sure) or (None, None, False).
@@ -58,6 +59,7 @@ class HandTracker:
             size = hand_size(lm)
             if size >= min_size and (best is None or size > best[0]):
                 best = (size, i, lm)
+        self.raw = self.why = ""
         if best is None:
             return None, None, False
         _, i, lm = best
@@ -65,6 +67,8 @@ class HandTracker:
         if i < len(res.gestures) and res.gestures[i]:
             label, score = res.gestures[i][0].category_name, res.gestures[i][0].score
         pose, sure = resolve_pose(label, score, hand_pose(lm), min_score, lm)
+        self.raw = f"{label} {score:.0%}" if label else ""  # what the model saw, for the preview
+        self.why = "" if sure else pose_problem(label, score, lm, min_score)
         return lm, pose, sure
 
     def close(self):

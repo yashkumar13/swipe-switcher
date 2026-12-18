@@ -184,3 +184,54 @@ def test_dock_position_from_gnome_favorites():
     assert apps.slot_in("garbage", apps.KNOWN["brave"]["desktop"]) == 0
     snap = "['firefox_firefox.desktop', 'code_code.desktop']"
     assert apps.slot_in(snap, apps.KNOWN["code"]["desktop"]) == 2
+
+
+# ---- 0.6.1: VS Code pinned but the gesture did nothing ---------------------------------------
+def test_dock_position_skips_pinned_apps_that_are_not_installed():
+    """GNOME keeps uninstalled apps in favorite-apps but the dock doesn't show them, so Super+N
+    counts only the shown ones. Counting the missing one sent VS Code's Super+N to an empty slot."""
+    fav = "['firefox.desktop', 'rhythmbox.desktop', 'google-chrome.desktop', 'code.desktop']"
+    installed = lambda d: d != "rhythmbox.desktop"
+    assert apps.slot_in(fav, apps.KNOWN["chrome"]["desktop"], installed) == 2
+    assert apps.slot_in(fav, apps.KNOWN["code"]["desktop"], installed) == 3
+    many = "[" + ", ".join(f"'gone{i}.desktop'" for i in range(12)) + ", 'code.desktop']"
+    assert apps.slot_in(many, apps.KNOWN["code"]["desktop"], lambda d: d == "code.desktop") == 1
+    assert apps.slot_in(many, apps.KNOWN["code"]["desktop"]) == 0          # 13th shown: no Super key
+
+
+def test_dock_slot_reads_desktop_files(tmp_path, monkeypatch):
+    import subprocess
+    share = tmp_path / "share"
+    (share / "applications").mkdir(parents=True)
+    for d in ("firefox.desktop", "org.gnome.Nautilus.desktop", "code.desktop"):
+        (share / "applications" / d).write_text("[Desktop Entry]\n")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    monkeypatch.setenv("XDG_DATA_DIRS", str(share))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(apps, "EXTRA_APP_DIRS", ())
+    out = "['firefox.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-writer.desktop', 'code.desktop']\n"
+    monkeypatch.setattr(apps.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, out, ""))
+    assert apps.dock_slot(apps.KNOWN["code"]) == 3
+
+
+def test_finished_launcher_is_not_a_running_app(tmp_path):
+    """/usr/bin/code is a script: once it has started VS Code it exits and stays a zombie until
+    reaped. That dead process made the app think VS Code was still open, so it never started it."""
+    import subprocess
+    import sys
+    import time
+    if not sys.platform.startswith("linux"):
+        return
+    prog = tmp_path / "fakeapp-zz"
+    prog.write_text("#!/bin/sh\nexit 0\n")
+    prog.chmod(prog.stat().st_mode | stat.S_IEXEC)
+    p = subprocess.Popen([str(prog)])
+    try:
+        for _ in range(100):
+            with open(f"/proc/{p.pid}/stat") as f:
+                if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+            time.sleep(0.02)
+        assert not apps.running(("fakeapp-zz",))
+    finally:
+        p.wait()

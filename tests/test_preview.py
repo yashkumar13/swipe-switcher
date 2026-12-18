@@ -23,3 +23,21 @@ def test_preview_draws_with_hand_history():
     frame = np.zeros((240, 320, 3), np.uint8)
     draw(frame, None, OPEN, d, "", 30.0, "test")
     assert frame.any()
+
+
+def test_preview_shows_what_the_model_saw():
+    d = GestureDetector(Config())
+    frame = np.zeros((240, 320, 3), np.uint8)
+    draw(frame, None, OPEN, d, "", 30.0, "thumbs up not clear (55% sure)", "Closed_Fist 81%")
+    assert frame[180:205].any()  # the model line above the bottom text
+
+
+def test_log_file(tmp_path):
+    from swipe_switcher.config import FileLog
+    log = FileLog(str(tmp_path / "x" / "swipe-switcher.log"), limit=200)
+    log("   starting", "/usr/bin/code")
+    text = (tmp_path / "x" / "swipe-switcher.log").read_text()
+    assert text.endswith("starting /usr/bin/code\n")
+    for _ in range(20):
+        log("a line that fills the file up")
+    assert (tmp_path / "x" / "swipe-switcher.log").stat().st_size < 400  # started fresh, didn't grow forever
