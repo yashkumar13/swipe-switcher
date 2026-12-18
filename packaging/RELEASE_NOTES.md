@@ -1,7 +1,11 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.6.2:** Ubuntu: an app gesture now just brings the open window to the front and leaves its size alone.
+**New in 0.6.3:** lifting your hand into place no longer counts as a swipe. Raising a V sign or an open hand
+swings it up and out to the side, which used to switch a tab or window before you had swiped. Swipes now start only
+after the hand has been still for a moment (a tenth of a second is enough), and chained swipes still flow.
+
+**0.6.2:** Ubuntu: an app gesture now just brings the open window to the front and leaves its size alone.
 It used to press the maximise keys too, which Ubuntu treats as a toggle, so a full-screen Chrome got smaller.
 
 **0.6.1:** thumbs up now works with either hand: when the hand model misses it (it often did for the

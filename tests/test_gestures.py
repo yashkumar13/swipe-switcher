@@ -506,3 +506,35 @@ def test_unclear_sign_says_why():
     assert "thumb" in pose_problem("Thumb_Up", 0.9, fake_hand("across"))
     assert pose_problem("Thumb_Up", 0.9, fake_hand("up")) == ""
     assert pose_problem("Open_Palm", 0.3) == ""
+
+
+# ---- 0.6.3: lifting a V sign into view switched tabs -----------------------------------------
+def lift(d, pose, secs, side, start=0.0):
+    """Raise the hand from the bottom of the picture in a curve (up first, then out to the side), then hold."""
+    n, t, out = int(secs * FPS), start, []
+    for i in range(n):
+        f = i / (n - 1)
+        x, y = 0.5 - side * 0.05 + side * 0.3 * f * f, 0.95 - 0.5 * (2 * f - f * f)
+        r = d.update(t, x, y, pose)
+        out += [r] if r else []
+        t += 1 / FPS
+    for _ in range(20):
+        r = d.update(t, x, y, pose)
+        out += [r] if r else []
+        t += 1 / FPS
+    return out, t, (x, y)
+
+
+def test_lifting_the_hand_into_view_is_not_a_swipe():
+    for pose in (TWO, OPEN):
+        for secs in (0.4, 0.5, 0.7):
+            for side in (1, -1):
+                out, *_ = lift(SwipeDetector(Config()), pose, secs, side)
+                assert out == [], (pose, secs, side, out)
+
+
+def test_swipe_right_after_lifting_and_a_short_pause_still_works():
+    d = SwipeDetector(Config())
+    out, t, (x, y) = lift(d, TWO, 0.5, -1)                 # hand lifted, held ~0.6 s
+    out += feed(d, line(x, y, x + 0.3, y, 0.25), pose=TWO, hold=0.0, start=t)
+    assert out == [TAB_RIGHT]

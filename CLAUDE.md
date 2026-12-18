@@ -4,7 +4,7 @@ Read all of this before you change anything. This file is the project's memory: 
 works, every bug we hit and exactly how it was fixed, and the rules that stop a new feature from breaking an old one.
 
 - Repo: https://github.com/yashkumar13/swipe-switcher (public). Work happens directly on `main`.
-- Current version: **0.6.2** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
+- Current version: **0.6.3** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
 - Releases: https://github.com/yashkumar13/swipe-switcher/releases (CI builds every push to `main`).
 - Download page (a claude.ai artifact the owner uses as the "install page"): slug
   `53f2abb6-704b-447f-8af8-243228dd4142`, https://claude.ai/artifact/BNF4VvyTK1aZDHWryhmZRs
@@ -17,7 +17,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (77 tests, < 1 s).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (79 tests, < 1 s).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -165,8 +165,11 @@ ILoveYou→love_you, Thumb_Down→thumbs_down, Closed_Fist→fist, Pointing_Up�
   label + score, drawn in the preview).
 
 **Swipes** (`_swipe`), in order:
-1. Engage first: an open hand / V sign recognised `engage_frames` (3) frames in a row allows swipes for
-   `engage_window` (1.2 s). Stops talking-with-hands accidents.
+1. Engage first: an open hand / V sign recognised `engage_frames` (3) frames in a row **while steady** (moved
+   < `still_speed` × `ENGAGE_STILL` 2 over the last `STEADY_SPAN` 0.1 s, measured over the span, not frame to frame:
+   landmark jitter) allows swipes for `engage_window` (1.2 s). Becoming engaged clears the history (the lift
+   before it isn't a swipe); each fired swipe renews the window (chains). Stops talking-with-hands and
+   lifting-the-hand accidents (bug 0.6.3).
 2. `settle_time` 0.15 s after the hand appears: raising your hand into view isn't "up".
 3. Window `swipe_time` 0.6 s; distance ≥ `swipe_distance` 0.20 (sideways) or 0.20 × `VERTICAL_EXTRA` 1.1 (up/down).
 4. `AXIS_SWITCH_TIME` (1.0, 2.0): after up/down, sideways waits 1 s; **after sideways, up/down waits 2 s** (the arm
@@ -319,11 +322,17 @@ keys (Super+Up), which Ubuntu's tiling toggles → owner asked for focus only: W
 (ShowWindow MAXIMIZE) and X11 (wmctrl add,maximized: idempotent) unchanged. (`test_wayland_open_app_is_switched_to_through_the_dock`
 updated at the owner's request.)
 
+**0.6.3:** lifting a V sign (or open hand) into place switched tabs/windows before any swipe → the shape engaged
+swipes while the hand was still rising, and the lift's curve up and out to the side passed as a sideways stroke →
+engage only while steady over 0.1 s, clear history on engaging, renew the window on each swipe. Checked against
+landmark jitter (σ 0.004–0.012 per frame: same rate as before). (`test_lifting_the_hand_into_view_is_not_a_swipe`,
+`test_swipe_right_after_lifting_and_a_short_pause_still_works`)
+
 ---
 
 ## 9. Testing
 
-- `python -m pytest -q tests`: 77 tests. No camera needed: hand paths are simulated frame by frame (30 fps).
+- `python -m pytest -q tests`: 79 tests. No camera needed: hand paths are simulated frame by frame (30 fps).
   `tests/test_gestures.py` covers each guard and old bug; `tests/test_reliability.py` runs 200 noisy, arcing
   swipes per direction (must recognise ≥ 196/200) and real sequences (down-pause-up restores, no minimise in
   left-right-left). On 0.5.6 code it fails with "up: only 166/200".
