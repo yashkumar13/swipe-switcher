@@ -1,7 +1,14 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.6.0:** choose per app what its gesture does when the app is already open: **switch to it (maximised)**,
+**New in 0.6.1:** thumbs up now works with either hand: when the hand model misses it (it often did for the
+right hand), the hand's shape decides (fingers curled, thumb straight up). Linux: the VS Code gesture works again. A
+finished VS Code launcher was taken for a running VS Code, so it was never started, and a pinned app could get the
+wrong dock number when an uninstalled app was still in the pinned list. When a sign isn't counted, Home says why
+(e.g. "thumbs up not clear (55% sure)"), the preview shows what the model saw, and the app keeps a log file
+(path in Settings).
+
+**0.6.0:** choose per app what its gesture does when the app is already open: **switch to it (maximised)**,
 the default, or **always open a new window** (Apps page). Linux: switching no longer opens a second Chrome / VS Code
 window. On Wayland (Ubuntu's default) it switches through the app's place in your dock, found automatically: pin the
 app to the dock (right-click its icon → Pin to Dash). If an open app isn't pinned, the app tells you instead of

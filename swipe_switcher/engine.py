@@ -20,7 +20,7 @@ class EngineError(Exception):
     """Something the user has to fix (camera busy, key permission...)."""
 
 
-def draw(frame, lm, pose, detector, label, fps, reason=""):
+def draw(frame, lm, pose, detector, label, fps, reason="", raw=""):
     h, w = frame.shape[:2]
     if lm:
         for p in lm:
@@ -29,6 +29,8 @@ def draw(frame, lm, pose, detector, label, fps, reason=""):
         cv2.circle(frame, (int(x * w), int(y * h)), 6, COLORS.get(p, GREY), -1)
     text = POSE_TEXT.get(pose, "other hand shape" if lm else "no hand")
     cv2.putText(frame, f"{text}   {fps:.0f} fps", (10, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+    if raw:  # what the hand model itself saw: tells a missed sign from a rejected one
+        cv2.putText(frame, f"model: {raw}", (10, h - 40), cv2.FONT_HERSHEY_SIMPLEX, 0.5, GREY, 1)
     if label:
         cv2.putText(frame, label, (20, 55), cv2.FONT_HERSHEY_SIMPLEX, 1.1, YELLOW, 3)
     elif reason:
@@ -55,6 +57,8 @@ class Engine:
         except SystemExit as e:  # key permission missing (Wayland /dev/uinput)
             raise EngineError(str(e)) from None
         actions = Actions(cfg, backend, kind, log=self.log)
+        from . import __version__
+        self.log(f"started {__version__} on {kind}; {actions.describe()}")
         cam = tracker = None
         try:
             for problem in actions.check():
@@ -100,9 +104,12 @@ class Engine:
             else:
                 gesture = detector.update(t)
 
-            if detector.reason and detector.reason != last_reason:
-                self.on_event("reason", detector.reason)
-            last_reason = detector.reason
+            # a hold sign the model saw but didn't trust says why (e.g. "thumbs up not clear (55% sure)")
+            reason = detector.reason or (getattr(tracker, "why", "") if lm and not gesture else "")
+            if reason and reason != last_reason:
+                self.on_event("reason", reason)
+                self.log(f"didn't count: {reason}")
+            last_reason = reason
             if gesture:
                 try:
                     action = actions.handle(gesture)
@@ -120,7 +127,8 @@ class Engine:
                 fps = fps * 0.9 + 0.1 / max(now - prev, 1e-3)
                 prev = now
                 try:
-                    draw(frame, lm, pose, detector, label if now < label_until else "", fps, detector.reason)
+                    draw(frame, lm, pose, detector, label if now < label_until else "", fps, reason,
+                         getattr(tracker, "raw", ""))
                 except Exception as e:  # a preview glitch must never stop the gestures
                     self.log(f"!! preview: {type(e).__name__}: {e}")
                 self.on_event("frame", frame)

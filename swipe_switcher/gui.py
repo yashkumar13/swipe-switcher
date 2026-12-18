@@ -759,6 +759,7 @@ class Window(QMainWindow):
         btns.addStretch()
         sysc.lay.addLayout(btns)
         sysc.lay.addWidget(label(f"Settings file: {config.config_path()}", "faint", wrap=True))
+        sysc.lay.addWidget(label(f"Log file: {config.log_path()}", "faint", wrap=True))
         v.addWidget(sysc)
 
         upc = Card(pad=22, spacing=16)
@@ -989,7 +990,7 @@ class Window(QMainWindow):
             return
         self.stop_event = threading.Event()
         engine = Engine(copy.deepcopy(self.cfg), on_event=lambda k, d: self.bridge.event.emit(k, d),
-                        want_frames=lambda: self.preview_on, log=lambda *a: None)
+                        want_frames=lambda: self.preview_on, log=config.FileLog())
 
         def run(stop=self.stop_event):
             err = ""

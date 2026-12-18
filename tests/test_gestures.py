@@ -464,3 +464,45 @@ def test_hold_resets_when_hand_changes_to_open():
         out += [r] if r else []
         t += 1 / FPS
     assert THUMBS_UP not in out
+
+
+# ---- 0.6.1: a right-hand thumbs up was never recognised -------------------------------------
+def side_thumbs_up(flip=False):
+    """Sideways fist, thumb straight up (the usual thumbs up). flip=True: the other hand."""
+    pts = {0: (0.55, 0.75), 1: (0.50, 0.55), 2: (0.47, 0.42), 3: (0.47, 0.34), 4: (0.47, 0.27),
+           5: (0.45, 0.45), 9: (0.45, 0.52), 13: (0.46, 0.59), 17: (0.47, 0.65)}
+    for base, (pip, dip, tip) in {5: (6, 7, 8), 9: (10, 11, 12), 13: (14, 15, 16), 17: (18, 19, 20)}.items():
+        y = pts[base][1]
+        pts[pip], pts[dip], pts[tip] = (0.38, y), (0.39, y + 0.04), (0.43, y + 0.05)  # curled into the palm
+    return [P(1 - x if flip else x, y) for x, y in (pts[i] for i in range(21))]
+
+
+def test_thumbs_up_counts_with_either_hand_when_the_model_misses_it():
+    from swipe_switcher.gestures import FIST
+    for flip in (False, True):
+        lm = side_thumbs_up(flip)
+        assert resolve_pose("Thumb_Up", 0.9, OTHER, lm=lm) == (THUMBS_UP, True)
+        # the model often calls one hand's thumbs up a fist, or nothing: the hand's shape decides
+        assert resolve_pose("Closed_Fist", 0.8, OTHER, lm=lm) == (THUMBS_UP, True)
+        assert resolve_pose("None", 0.7, OTHER, lm=lm) == (THUMBS_UP, True)
+        assert resolve_pose(None, 0.0, OTHER, lm=lm) == (THUMBS_UP, True)
+    assert resolve_pose("Closed_Fist", 0.9, OTHER, lm=fake_hand("across")) == (FIST, True)  # lock unchanged
+
+
+def test_shape_check_does_not_turn_other_hands_into_thumbs_up():
+    flat = side_thumbs_up()
+    flat[2], flat[3], flat[4] = P(0.47, 0.42), P(0.40, 0.40), P(0.33, 0.39)   # thumb lying sideways
+    assert resolve_pose("Closed_Fist", 0.9, OTHER, lm=flat)[0] != THUMBS_UP
+    loose = side_thumbs_up()
+    loose[8], loose[12] = P(0.20, 0.30), P(0.20, 0.37)                          # fingers out
+    assert resolve_pose("None", 0.9, OTHER, lm=loose)[0] != THUMBS_UP
+    assert resolve_pose("Open_Palm", 0.9, OTHER, lm=side_thumbs_up()) == (OPEN, True)  # model sure of another sign
+    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("up")) == (OTHER, False)   # unsure model: unchanged
+
+
+def test_unclear_sign_says_why():
+    from swipe_switcher.gestures import pose_problem
+    assert "55%" in pose_problem("Thumb_Up", 0.55, fake_hand("up"))
+    assert "thumb" in pose_problem("Thumb_Up", 0.9, fake_hand("across"))
+    assert pose_problem("Thumb_Up", 0.9, fake_hand("up")) == ""
+    assert pose_problem("Open_Palm", 0.3) == ""
