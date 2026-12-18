@@ -9,8 +9,8 @@ An app in the config looks like {"title": "Google Chrome", "program": "chrome", 
 Windows: the window is found by its program (chrome.exe, Code.exe...) or title, then
 maximised and focused. Not running -> started, then maximised once its window shows up.
 Linux X11 (wmctrl): the same, by window class or title.
-Linux Wayland: starts the program (VS Code / Chrome then focus their open window or open a
-new one), or presses Super+slot when a slot is set and the app is running.
+Linux Wayland: an open app is brought to the front through its dock position (Super+N), its size
+left as it is; not running -> started.
 """
 
 import glob
@@ -165,9 +165,9 @@ class AppFocus:
                 slot = int(app.get("slot") or 0) or dock_slot(p)
                 self.log(f"   {name} is running; dock position {slot or 'unknown'}")
                 if slot and self.keys:
-                    self.keys.combo(f"super+{slot % 10}")  # the dock switches to its open window
-                    time.sleep(0.3)
-                    self.keys.combo(self.max_keys)
+                    # the dock brings its open window to the front, size untouched. No maximise keys:
+                    # Ubuntu's Super+Up toggles and un-maximised a full-screen window (0.6.2)
+                    self.keys.combo(f"super+{slot % 10}")
                     return "focused"
                 wid = x11_find(title, p["classes"]) if self.xwayland else None
                 if wid:

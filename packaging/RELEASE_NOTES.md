@@ -1,7 +1,10 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.6.1:** thumbs up now works with either hand: when the hand model misses it (it often did for the
+**New in 0.6.2:** Ubuntu: an app gesture now just brings the open window to the front and leaves its size alone.
+It used to press the maximise keys too, which Ubuntu treats as a toggle, so a full-screen Chrome got smaller.
+
+**0.6.1:** thumbs up now works with either hand: when the hand model misses it (it often did for the
 right hand), the hand's shape decides (fingers curled, thumb straight up). Linux: the VS Code gesture works again. A
 finished VS Code launcher was taken for a running VS Code, so it was never started, and a pinned app could get the
 wrong dock number when an uninstalled app was still in the pinned list. When a sign isn't counted, Home says why
