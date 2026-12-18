@@ -4,7 +4,10 @@ Don't run both at once (they share the camera). No in-app updates: download new 
 **Download:** `SwipeSwitcherBeta-Setup.exe` (Windows 10/11) or `swipe-switcher-beta_<version>_amd64.deb` (Ubuntu /
 Debian). Portable copies: `SwipeSwitcherBeta-windows.zip`, `SwipeSwitcherBeta-linux.tar.gz`.
 
-**New in 0.6.5 beta:** swipes are judged by the whole stroke instead of the first 20% of movement. A small wind-up the
+**New in 0.6.6 beta:** the window's close button hides it to the tray icon (top bar on Ubuntu, taskbar corner on
+Windows); gestures keep working. Open it again or quit from the tray icon's menu.
+
+**0.6.5 beta:** swipes are judged by the whole stroke instead of the first 20% of movement. A small wind-up the
 other way before a swipe, or a smaller hand coming back after it, no longer fires the wrong direction. A shaky hand
 path is smoothed (1€ filter). Swipes fire about 0.15 s later (when the hand slows down), or at once on a long,
 fast swipe.

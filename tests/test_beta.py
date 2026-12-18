@@ -14,3 +14,42 @@ def test_beta_uses_its_own_settings_autostart_and_menu_entry(monkeypatch, tmp_pa
     if os.name != "nt":
         assert system._autostart_file().endswith("swipe-switcher-beta.desktop")
         assert "Name=Swipe Switcher Beta\n" in system._desktop_entry(["x"])
+
+
+def test_beta_close_button_hides_to_tray_and_quits_without_one(monkeypatch, tmp_path):
+    import pytest
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    from PySide6.QtWidgets import QApplication
+    from swipe_switcher import gui
+    app = QApplication.instance() or QApplication([])
+    quits = []
+    monkeypatch.setattr(QApplication, "quit", staticmethod(lambda: quits.append(1)))
+
+    class Tray:
+        def __init__(self):
+            self.messages = []
+
+        def showMessage(self, *a):
+            self.messages.append(a)
+
+        def hide(self):
+            pass
+
+    w = gui.Window()
+    w.show()
+    w.tray = Tray()
+    w.close()
+    assert w.isHidden() and not quits and not w.quitting  # hidden, still running
+    assert len(w.tray.messages) == 1
+    w.show()
+    w.close()
+    assert len(w.tray.messages) == 1  # told once
+    w._show_window()
+    assert not w.isHidden()
+    w.tray = None  # no tray to come back from: X quits
+    w.close()
+    assert quits and w.quitting
+    app.processEvents()

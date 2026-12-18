@@ -864,6 +864,7 @@ class Window(QMainWindow):
     # ------------------------------------------------------------ tray
     def _build_tray(self):
         self.tray = None
+        self.told_tray = False
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray = QSystemTrayIcon(make_icon(), self)
@@ -871,7 +872,7 @@ class Window(QMainWindow):
         menu = QMenu()
         self.tray_toggle = QAction("Start", self, triggered=self.toggle)
         menu.addAction(self.tray_toggle)
-        menu.addAction(QAction("Open window", self, triggered=self._show_window))
+        menu.addAction(QAction("Open " + BRAND.APP_NAME, self, triggered=self._show_window))
         menu.addSeparator()
         menu.addAction(QAction("Quit", self, triggered=self.quit))
         self.tray.setContextMenu(menu)
@@ -1175,7 +1176,16 @@ class Window(QMainWindow):
         self.activateWindow()
 
     def closeEvent(self, ev):
-        # closing the window quits the app: nothing keeps running in the background or the tray
+        # beta (owner's request): X hides the window, gestures keep running, open it again from the tray icon.
+        # Normal app, or no tray to come back from: closing the window quits the app (bug 0.4.2).
+        if BRAND.CLOSE_TO_TRAY and self.tray and not self.quitting:
+            ev.ignore()
+            self.hide()
+            if not self.told_tray:
+                self.told_tray = True
+                self.tray.showMessage(BRAND.APP_NAME, "Still running. Open it or quit it from the tray icon.",
+                                      QSystemTrayIcon.Information, 5000)
+            return
         ev.accept()
         self.quit()
 
@@ -1204,7 +1214,7 @@ def main():
     app.setFont(QFont("Inter", 10))
     if getattr(sys, "frozen", False) and sys.platform == "win32":
         lnk = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
-                           "Swipe Switcher.lnk")
+                           BRAND.APP_NAME + ".lnk")
         if not os.path.exists(lnk):  # first run of the downloaded app: put it in the Start menu
             try:
                 system.add_to_app_menu()

@@ -6,3 +6,4 @@ BETA = True
 APP_NAME = "Swipe Switcher Beta"   # window title, menus, shortcuts, autostart, Windows Run key
 APP_ID = "swipe-switcher-beta"     # Linux file names, settings folder, single-instance lock
 WIN_DIR = "SwipeSwitcherBeta"      # Windows settings folder (%APPDATA%)
+CLOSE_TO_TRAY = True              # the window's X hides it to the tray; Quit in the tray menu ends it
