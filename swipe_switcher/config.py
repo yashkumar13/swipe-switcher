@@ -1,5 +1,6 @@
 """Settings with defaults, stored as JSON in the user's config folder."""
 
+from .brand import APP_ID, WIN_DIR
 import dataclasses
 import json
 import os
@@ -83,9 +84,9 @@ class FileLog:
 def config_path():
     if sys.platform == "win32":
         base = os.environ.get("APPDATA", os.path.expanduser("~"))
-        return os.path.join(base, "SwipeSwitcher", "config.json")
+        return os.path.join(base, WIN_DIR, "config.json")
     base = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-    return os.path.join(base, "swipe-switcher", "config.json")
+    return os.path.join(base, APP_ID, "config.json")
 
 
 def load():

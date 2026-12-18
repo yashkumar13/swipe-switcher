@@ -1,9 +1,10 @@
 name: Build apps
 
-# Every push to main: run the tests, build the Windows and Linux apps, and publish them as a GitHub release.
+# BETA branch: every push builds "Swipe Switcher Beta" and publishes it as a GitHub PRE-release
+# (tag v<version>-beta). Pre-releases are never "latest", so the normal app's updater ignores them.
 on:
   push:
-    branches: [main]
+    branches: [claude/stroke-swipes]
   workflow_dispatch:
 
 permissions:
@@ -50,11 +51,11 @@ jobs:
         if: matrix.name == 'windows'
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\SwipeSwitcher\SwipeSwitcher.exe -ArgumentList "--selftest" -Wait -PassThru
+          $p = Start-Process -FilePath dist\SwipeSwitcherBeta\SwipeSwitcherBeta.exe -ArgumentList "--selftest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "selftest failed: $($p.ExitCode)" }
       - name: Self-test the built app (Linux)
         if: matrix.name == 'linux'
-        run: xvfb-run -a dist/SwipeSwitcher/SwipeSwitcher --selftest
+        run: xvfb-run -a dist/SwipeSwitcherBeta/SwipeSwitcherBeta --selftest
       - name: Package (Windows)
         if: matrix.name == 'windows'
         shell: pwsh
@@ -64,24 +65,24 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw "innosetup install failed" } }
           & $iscc "/DAppVersion=$v" packaging\windows-installer.iss
           if ($LASTEXITCODE) { throw "installer build failed" }
-          Move-Item installer\SwipeSwitcher-Setup.exe SwipeSwitcher-Setup.exe
-          Copy-Item packaging\README-windows.txt dist\SwipeSwitcher\README.txt
-          Compress-Archive -Path dist\SwipeSwitcher -DestinationPath SwipeSwitcher-windows.zip
+          Move-Item installer\SwipeSwitcherBeta-Setup.exe SwipeSwitcherBeta-Setup.exe
+          Copy-Item packaging\README-windows.txt dist\SwipeSwitcherBeta\README.txt
+          Compress-Archive -Path dist\SwipeSwitcherBeta -DestinationPath SwipeSwitcherBeta-windows.zip
       - name: Package (Linux)
         if: matrix.name == 'linux'
         run: |
-          mkdir -p pkg/SwipeSwitcher-linux
-          cp -r dist/SwipeSwitcher pkg/SwipeSwitcher-linux/
-          cp packaging/install.sh packaging/uninstall.sh packaging/README-linux.txt pkg/SwipeSwitcher-linux/
-          tar -C pkg -czf SwipeSwitcher-linux.tar.gz SwipeSwitcher-linux
+          mkdir -p pkg/SwipeSwitcherBeta-linux
+          cp -r dist/SwipeSwitcherBeta pkg/SwipeSwitcherBeta-linux/
+          cp packaging/install.sh packaging/uninstall.sh packaging/README-linux.txt pkg/SwipeSwitcherBeta-linux/
+          tar -C pkg -czf SwipeSwitcherBeta-linux.tar.gz SwipeSwitcherBeta-linux
           packaging/build-deb.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: SwipeSwitcher-${{ matrix.name }}
+          name: SwipeSwitcherBeta-${{ matrix.name }}
           path: |
-            SwipeSwitcher-${{ matrix.name }}.*
-            SwipeSwitcher-Setup.exe
-            swipe-switcher_*_amd64.deb
+            SwipeSwitcherBeta-${{ matrix.name }}.*
+            SwipeSwitcherBeta-Setup.exe
+            swipe-switcher-beta_*_amd64.deb
           retention-days: 7
 
   release:
@@ -98,9 +99,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python3 -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('swipe_switcher/__init__.py').read())[1])")
-          TAG="v$VERSION"
+          TAG="v$VERSION-beta"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
           else
-            gh release create "$TAG" out/* --title "Swipe Switcher $VERSION" --notes-file packaging/RELEASE_NOTES.md --target "$GITHUB_SHA"
+            gh release create "$TAG" out/* --title "Swipe Switcher Beta $VERSION" --notes-file packaging/RELEASE_NOTES.md --target "$GITHUB_SHA" --prerelease --latest=false
           fi

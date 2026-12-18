@@ -1,5 +1,12 @@
 # Swipe Switcher: handoff and handbook
 
+> **This branch (`claude/stroke-swipes`) is the BETA app**, not main. The owner asked for the stroke-based swipe
+> change as a separate app: `swipe_switcher/brand.py` (BETA=True) gives it its own name, settings folder, install
+> folder, AppId and single-instance lock; packaging and CI build `SwipeSwitcherBeta` and publish a GitHub
+> **pre-release** tagged `v<version>-beta` on every push to this branch (never "latest", so the normal updater
+> ignores it). In-app updates are off in the beta. Never merge this branch to main as is: if the swipe change goes
+> to main, take only `gestures.py` + its tests and leave `brand.py` BETA=False and the packaging names unchanged.
+
 Read all of this before you change anything. This file is the project's memory: what the app does, how every part
 works, every bug we hit and exactly how it was fixed, and the rules that stop a new feature from breaking an old one.
 

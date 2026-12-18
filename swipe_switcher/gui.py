@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboB
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import __version__, apps, config, keys, system, updater
+from . import brand as BRAND
 from .engine import Engine, EngineError
 
 # ---------------------------------------------------------------- look
@@ -366,7 +367,7 @@ class Window(QMainWindow):
         self.ub.progress.connect(self._update_progress)
         self.ub.ready.connect(self._update_ready)
 
-        self.setWindowTitle("Swipe Switcher")
+        self.setWindowTitle(BRAND.APP_NAME)
         self.setWindowIcon(make_icon())
         self.resize(1040, 700)
         self.setMinimumSize(640, 480)
@@ -377,7 +378,7 @@ class Window(QMainWindow):
         self._load_into_form()
         if start_hidden:
             QTimer.singleShot(300, self.start)
-        if self.cfg.check_updates:
+        if self.cfg.check_updates and not BRAND.BETA:
             QTimer.singleShot(3000, lambda: self.check_updates(False))
 
     # ------------------------------------------------------------ layout
@@ -397,7 +398,14 @@ class Window(QMainWindow):
         logo.setPixmap(make_icon().pixmap(34, 34))
         brand.addWidget(logo)
         brand.addSpacing(6)
-        brand.addWidget(label("Swipe Switcher", "brand"))
+        if BRAND.BETA:  # "Swipe Switcher Beta" is too wide for the sidebar: name on top, BETA below
+            names = QVBoxLayout()
+            names.setSpacing(0)
+            names.addWidget(label("Swipe Switcher", "brand"))
+            names.addWidget(label("BETA", "faint"))
+            brand.addLayout(names)
+        else:
+            brand.addWidget(label(BRAND.APP_NAME, "brand"))
         brand.addStretch()
         sv.addLayout(brand)
         sv.addSpacing(22)
@@ -744,7 +752,7 @@ class Window(QMainWindow):
         sysc = Card(pad=22, spacing=16)
         sysc.lay.addWidget(label("System", "h2"))
         self.autostart = self._toggle_row(sysc, "Start with my computer",
-                                          "Opens Swipe Switcher (minimised) and starts it when you log in")
+                                          "Opens " + BRAND.APP_NAME + " (minimised) and starts it when you log in")
         btns = QHBoxLayout()
         if sys.platform == "win32" or sys.platform.startswith("linux"):
             menu = QPushButton("Add to Start menu" if sys.platform == "win32" else "Add to apps menu")
@@ -859,7 +867,7 @@ class Window(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray = QSystemTrayIcon(make_icon(), self)
-        self.tray.setToolTip("Swipe Switcher")
+        self.tray.setToolTip(BRAND.APP_NAME)
         menu = QMenu()
         self.tray_toggle = QAction("Start", self, triggered=self.toggle)
         menu.addAction(self.tray_toggle)
@@ -1020,7 +1028,7 @@ class Window(QMainWindow):
             self._set_status("Problem", RED)
             self.hint.setText(err)
             if self.isHidden() and self.tray:
-                self.tray.showMessage("Swipe Switcher", err, QSystemTrayIcon.Warning, 8000)
+                self.tray.showMessage(BRAND.APP_NAME, err, QSystemTrayIcon.Warning, 8000)
         else:
             self._set_status("Stopped", FAINT)
             self.hint.setText("Press play to start watching")
@@ -1088,6 +1096,9 @@ class Window(QMainWindow):
 
     # ------------------------------------------------------------ updates
     def check_updates(self, asked):
+        if BRAND.BETA:  # the normal app's releases would replace the beta with the normal app
+            self.update_status.setText("This is the beta: updates are off. New betas come from the download page.")
+            return
         if asked:
             self.update_status.setText("Checking…")
 
@@ -1113,7 +1124,7 @@ class Window(QMainWindow):
         self.banner.show()
         self.update_status.setText(f"Version {up.version} is available.")
         if self.tray and (self.isHidden() or self.isMinimized()):
-            self.tray.showMessage("Swipe Switcher", f"Version {up.version} is available.",
+            self.tray.showMessage(BRAND.APP_NAME, f"Version {up.version} is available.",
                                   QSystemTrayIcon.Information, 6000)
 
     def _update_failed(self, err, asked):
@@ -1187,7 +1198,7 @@ def main():
         os.environ.pop(var, None)
     app = QApplication(sys.argv)
     app.setApplicationName("Swipe Switcher")
-    app.setDesktopFileName("swipe-switcher")
+    app.setDesktopFileName(BRAND.APP_ID)
     app.setQuitOnLastWindowClosed(False)
     load_fonts()
     app.setFont(QFont("Inter", 10))
@@ -1218,7 +1229,7 @@ def main():
 
 def single_instance():
     """Listen as the one running copy, or poke the running copy and return None."""
-    name = "swipe-switcher-" + "".join(ch for ch in (os.environ.get("USERNAME") or os.environ.get("USER") or "me")
+    name = BRAND.APP_ID + "-" + "".join(ch for ch in (os.environ.get("USERNAME") or os.environ.get("USER") or "me")
                                        if ch.isalnum())
     sock = QLocalSocket()
     sock.connectToServer(name)

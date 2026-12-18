@@ -1,4 +1,4 @@
-# PyInstaller build: pyinstaller swipe-switcher.spec  ->  dist/SwipeSwitcher/
+# PyInstaller build: pyinstaller swipe-switcher.spec  ->  dist/SwipeSwitcherBeta/
 import sys
 from PyInstaller.utils.hooks import collect_all
 
@@ -19,6 +19,6 @@ a = Analysis(["app.py"], datas=datas, binaries=binaries, hiddenimports=hidden,
 a.binaries = [b for b in a.binaries if "cv2/qt" not in b[0].replace("\\", "/")]
 a.datas = [d for d in a.datas if "cv2/qt" not in d[0].replace("\\", "/")]
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="SwipeSwitcher", console=False,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="SwipeSwitcherBeta", console=False,
           icon="packaging/icon.ico" if sys.platform == "win32" else None)
-coll = COLLECT(exe, a.binaries, a.datas, name="SwipeSwitcher")
+coll = COLLECT(exe, a.binaries, a.datas, name="SwipeSwitcherBeta")

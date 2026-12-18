@@ -1,7 +1,15 @@
-**Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
-(Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
+**Swipe Switcher Beta: a test build, installed next to the normal app (its own name, folder and settings).**
+Don't run both at once (they share the camera). No in-app updates: download new betas here.
 
-**New in 0.6.4:** thumbs up counts at 50–65% sure when the thumb clearly points up (the right hand stopped at 64%).
+**Download:** `SwipeSwitcherBeta-Setup.exe` (Windows 10/11) or `swipe-switcher-beta_<version>_amd64.deb` (Ubuntu /
+Debian). Portable copies: `SwipeSwitcherBeta-windows.zip`, `SwipeSwitcherBeta-linux.tar.gz`.
+
+**New in 0.6.5 beta:** swipes are judged by the whole stroke instead of the first 20% of movement. A small wind-up the
+other way before a swipe, or a smaller hand coming back after it, no longer fires the wrong direction. A shaky hand
+path is smoothed (1€ filter). Swipes fire about 0.15 s later (when the hand slows down), or at once on a long,
+fast swipe.
+
+**0.6.4:** thumbs up counts at 50–65% sure when the thumb clearly points up (the right hand stopped at 64%).
 Ubuntu: a pinned app is found in the dock even when its launcher has an unusual name (VS Code showed "pin it to your
 dock" although it was pinned): the app now looks at what each pinned launcher runs. If it still can't find it, the
 log file lists your pinned apps.

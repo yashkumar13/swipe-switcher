@@ -30,6 +30,15 @@ def swipe(d, t, dx, dy, secs, hold, open_drop, rnd):
     return out, t
 
 
+def rest(d, t, secs=0.3):
+    """The hand holds still where it stopped."""
+    out, (_, x, y) = [], d.prev
+    for k in range(int(secs * FPS)):
+        r = d.update(t + k / FPS, x, y, OPEN, True, 1.6)
+        out += [r] if r else []
+    return out
+
+
 def test_every_direction_is_recognised_reliably():
     rnd = random.Random(1)
     for name, (sx, sy) in DIRS.items():
@@ -37,7 +46,9 @@ def test_every_direction_is_recognised_reliably():
         for _ in range(200):
             dist, secs = rnd.uniform(0.25, 0.38), rnd.uniform(0.2, 0.45)
             drop = rnd.uniform(0, 0.4) if name == "up" else rnd.uniform(0, 0.15)  # palm tilts when lifting
-            out, _ = swipe(SwipeDetector(Config()), 0.0, sx * dist, sy * dist, secs, 0.4, drop, rnd)
+            d = SwipeDetector(Config())
+            out, t = swipe(d, 0.0, sx * dist, sy * dist, secs, 0.4, drop, rnd)
+            out += rest(d, t)  # the hand stops after the swipe (0.6.5: swipes are decided once the stroke is over)
             ok += out == [name]
         assert ok >= 196, f"{name}: only {ok}/200 recognised"
 
@@ -48,7 +59,7 @@ def seq(steps):
         sx, sy = DIRS[name]
         out, t = swipe(d, t, sx * 0.3, sy * 0.3, 0.3, hold, 0.0, rnd)
         res += out
-    return res
+    return res + rest(d, t)
 
 
 def test_real_sequences():

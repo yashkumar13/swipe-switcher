@@ -31,8 +31,7 @@ def child_env():
             del env[k]  # QT_PLUGIN_PATH, SSL_CERT_FILE, GTK paths... pointing into the bundle
     return env
 
-APP_NAME = "Swipe Switcher"
-APP_ID = "swipe-switcher"
+from .brand import APP_ID, APP_NAME  # noqa: E402
 
 # same as linux-setup.sh: let this user create a virtual keyboard (needed on Wayland)
 LINUX_SETUP = r"""set -e
@@ -62,7 +61,7 @@ def launch_command(tray=True):
 def _desktop_entry(cmd):
     # a source checkout runs "python -m swipe_switcher", which needs to start in the project folder
     path = "" if getattr(sys, "frozen", False) else f"Path={os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}\n"
-    return ("[Desktop Entry]\nType=Application\nName=Swipe Switcher\n" + path +
+    return (f"[Desktop Entry]\nType=Application\nName={APP_NAME}\n" + path +
             "Comment=Control windows with hand gestures\n"
             f"Exec={' '.join(shlex.quote(c) for c in cmd)}\nIcon=input-gaming\n"
             "Categories=Utility;\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
@@ -143,7 +142,7 @@ def fix_key_permission():
 def _windows_shortcut():
     cmd = launch_command(False)
     folder = os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs")
-    lnk = os.path.join(folder, "Swipe Switcher.lnk")
+    lnk = os.path.join(folder, APP_NAME + ".lnk")
     args = subprocess.list2cmdline(cmd[1:])
     workdir = os.path.dirname(cmd[0]) if getattr(sys, "frozen", False) else \
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

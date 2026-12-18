@@ -34,6 +34,13 @@ FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand
 SWIPE_POSES = (OPEN, TWO)
 HOLD_GRACE = 0.35               # s: a hold survives this long of blurry / unsure frames
 STEADY_SPAN = 0.1               # s: steadiness is measured over this long
+# A stroke is only decided once it's over (0.6.5): a short move the other way first (a wind-up) used to fire.
+STROKE_END = 0.5                # stroke is over when the hand slows below this share of its top speed
+REVERSAL_WAIT = 0.15            # s: after a stroke ends, wait this long for a bigger stroke the other way
+TURN_START = 0.03               # moved back this far from the stroke's end: a stroke the other way started
+WINDUP_RATIO = 1.25             # the stroke back replaces the first if this much bigger (and nearly as fast),
+                                # or as big and 1.2x faster
+EARLY_FIRE = 2.0                # a stroke this many times the swipe distance is never a wind-up: fire at once
 ENGAGE_STILL = 2                # engaging: hand slower than this x still_speed (lifting it doesn't count)
 
 # MediaPipe Gesture Recognizer labels -> our hand shapes
@@ -158,6 +165,38 @@ def hand_pose(lm):
     return OTHER
 
 
+EURO = (5.0, 20.0, 5.0)         # 1€ filter: min cutoff (Hz), speed coefficient, derivative cutoff (Hz)
+
+
+class OneEuro:
+    """1€ filter (Casiez, Roussel & Vogel, CHI 2012): a low-pass filter whose cutoff rises with speed,
+    so a still hand loses its jitter and a fast one keeps up without lag."""
+
+    def __init__(self, mincutoff=None, beta=None, dcutoff=None):
+        mincutoff = EURO[0] if mincutoff is None else mincutoff
+        beta = EURO[1] if beta is None else beta
+        dcutoff = EURO[2] if dcutoff is None else dcutoff
+        self.mincutoff, self.beta, self.dcutoff = mincutoff, beta, dcutoff
+        self.x = self.dx = self.t = None
+
+    @staticmethod
+    def _alpha(cutoff, dt):
+        tau = 1.0 / (2 * math.pi * cutoff)
+        return 1.0 / (1.0 + tau / dt)
+
+    def __call__(self, t, x):
+        if self.t is None:
+            self.x, self.dx, self.t = x, 0.0, t
+            return x
+        dt = max(t - self.t, 1e-3)
+        self.t = t
+        a_d = self._alpha(self.dcutoff, dt)
+        self.dx = a_d * (x - self.x) / dt + (1 - a_d) * self.dx
+        a = self._alpha(self.mincutoff + self.beta * abs(self.dx), dt)
+        self.x = a * x + (1 - a) * self.x
+        return self.x
+
+
 class GestureDetector:
     """Feed one sample per frame with update(); returns a gesture name or None.
 
@@ -168,6 +207,8 @@ class GestureDetector:
         self.cfg = cfg
         self.history = collections.deque()  # (t, x, y, pose) inside the swipe window
         self.recent = collections.deque()   # (t, x, y) of the last ~0.15 s: is the hand steady?
+        self.pending = None                 # a swipe found but not fired yet: waiting for its stroke to end
+        self.fx, self.fy = OneEuro(), OneEuro()  # smoothed palm position: steadier stroke speeds
         self.hand_since = None
         self.lost_since = None
         self.last_swipe_t = -1e9
@@ -185,12 +226,15 @@ class GestureDetector:
     def update(self, t, x=None, y=None, pose=OPEN, sure=True, open_=None):
         c = self.cfg
         if x is None:
+            if self.pending:  # swiped out of the picture
+                return self._fire(t, self.pending["dir"])
             # fast swipes blur: forgive the tracker losing the hand for a few frames
             if self.lost_since is None:
                 self.lost_since = t
             if t - self.lost_since > c.lost_grace:
                 self.history.clear()
                 self.recent.clear()
+                self.fx, self.fy = OneEuro(), OneEuro()
                 self.hand_since = self.prev = self.still_since = None
                 self.hold_pose = None
                 self.streak = 0
@@ -199,6 +243,7 @@ class GestureDetector:
         self.lost_since = None
         if self.hand_since is None:
             self.hand_since = t
+        self.sx, self.sy = self.fx(t, x), self.fy(t, y)  # 1€-smoothed position for stroke speeds
 
         speed = 0.0
         if self.prev:
@@ -232,6 +277,9 @@ class GestureDetector:
         elif sure:
             self.streak = 0
 
+        if self.pending and sure and pose not in SWIPE_POSES:
+            return self._fire(t, self.pending["dir"])  # hand closing after the swipe: the stroke is over
+
         held = self._hold(t, pose if sure else None, speed)
         if held:
             return held
@@ -240,7 +288,85 @@ class GestureDetector:
             return None
         if t - self.hand_since < c.settle_time:  # hand just came into view
             return None
-        return self._swipe(t, x, y, pose, sure, open_)
+        return self._stroke(t, x, y, pose, sure, open_)
+
+    # ------------------------------------------------------------------
+    def _fire(self, t, direction):
+        c = self.cfg
+        p, self.pending = self.pending, None
+        # timers (cooldown, axis switch, return window) run from when the hand finished the stroke,
+        # not from the decision a moment later, or they'd eat into the next swipe
+        self.last_swipe_t = min(t, p["t_ext"]) if p and p["dir"] == direction else t
+        self.last_dir = direction
+        self.engaged_until = t + c.engage_window  # chained swipes don't need a new pause each time
+        self.rested = False
+        self.reason = ""
+        self.history.clear()
+        return direction
+
+    def _stroke(self, t, x, y, pose, sure, open_):
+        """Decide a swipe once its stroke is over. Gesture research splits a movement into
+        preparation -> stroke -> retraction; only the stroke counts. A short move the other way
+        first (preparation / wind-up) followed by a bigger, faster stroke is just that stroke."""
+        cand = self._swipe(t, x, y, pose, sure, open_)
+        p = self.pending
+        if p is None:
+            if not cand:
+                return None
+            axis = 1 if cand in (RIGHT, LEFT, TAB_RIGHT, TAB_LEFT) else 2
+            sign = 1 if cand in (RIGHT, DOWN, TAB_RIGHT) else -1
+            h = self.history
+            start = sign * self._cand_start[axis]
+            pos = sign * (x, y)[axis - 1]
+            n = min(3, len(h) - 1)
+            v = sign * (h[-1][axis] - h[-1 - n][axis]) / max(h[-1][0] - h[-1 - n][0], 1e-3)
+            need = self._cand_need
+            if pos - start >= need * EARLY_FIRE:
+                return self._fire(t, cand)
+            self.pending = {"dir": cand, "axis": axis, "sign": sign, "start": start, "ext": pos, "t_ext": t,
+                            "last": (t, sign * (self.sx, self.sy)[axis - 1]), "peak": max(v, 1e-3), "end": None, "turn": None, "bpeak": 0.0,
+                            "need": need}
+            self.reason = ""
+            return None
+
+        pos = p["sign"] * (x, y)[p["axis"] - 1]          # where the hand is
+        spos = p["sign"] * (self.sx, self.sy)[p["axis"] - 1]  # 1€-smoothed: for its speed
+        lt, lpos = p["last"]
+        v = (spos - lpos) / max(t - lt, 1e-3)  # + = still going the swipe's way
+        p["last"] = (t, spos)
+        if pos > p["ext"]:
+            p["ext"], p["t_ext"] = pos, t
+        dist, back = p["ext"] - p["start"], p["ext"] - pos
+        self.reason = ""
+        if p["turn"] is None:
+            if dist >= p["need"] * EARLY_FIRE:
+                return self._fire(t, p["dir"])
+            p["peak"] = max(p["peak"], v)
+            if p["end"] is None:
+                if v < STROKE_END * p["peak"]:
+                    p["end"] = t
+            elif v > STROKE_END * p["peak"]:
+                p["end"] = None  # it sped up again: same stroke
+            # only sideways strokes have wind-ups; up/down keeps its own return rules (minimise then drop the hand)
+            if p["axis"] == 1 and back >= TURN_START and (p["end"] is None or t - p["end"] <= REVERSAL_WAIT):
+                p["turn"] = t  # a stroke the other way started straight after: it may be the real one
+                while self.history and self.history[0][0] < p["t_ext"]:
+                    self.history.popleft()
+            elif p["end"] is not None and t - p["end"] >= REVERSAL_WAIT:
+                return self._fire(t, p["dir"])
+            return None
+
+        # contest: the first stroke vs the one coming back. The real swipe is the bigger and faster one;
+        # a wind-up is smaller and slower than the swipe, a return usually slower than the swipe.
+        bv = -v
+        p["bpeak"] = max(p["bpeak"], bv)
+        if cand and cand != p["dir"] and _opposite(cand, p["dir"]) and ((back >= dist * WINDUP_RATIO and p["bpeak"] >= 0.85 * p["peak"])
+                     or (back >= dist and p["bpeak"] >= 1.2 * p["peak"])):
+            return self._fire(t, cand)
+        b_over = p["bpeak"] > 0 and bv < STROKE_END * p["bpeak"] and t - p["turn"] > 0.1
+        if b_over or t - p["turn"] > self.cfg.swipe_time:
+            return self._fire(t, p["dir"])  # the move back was just the hand returning
+        return None
 
     # ------------------------------------------------------------------
     def _hold(self, t, pose, speed):
@@ -279,8 +405,14 @@ class GestureDetector:
         if len(h) < 3:
             return None
 
-        dx = h[-1][1] - h[0][1]
-        dy = h[-1][2] - h[0][2]
+        # Measure from the last turn: a short move the other way first (wind-up) isn't part of the
+        # swipe. Two or more turns in the window is waving (0.6.5).
+        seg, turns = _from_last_turn(list(h))
+        if turns >= 2:
+            self.reason = "wobbly / waving"
+            return None
+        dx = seg[-1][1] - seg[0][1]
+        dy = seg[-1][2] - seg[0][2]
         if abs(dx) >= abs(dy):
             main, cross, axis, need = dx, dy, 1, c.swipe_distance
             direction = RIGHT if dx > 0 else LEFT
@@ -308,7 +440,7 @@ class GestureDetector:
             self.reason = "too diagonal"
             return None
         # one clean stroke, not a wave: the path is not much longer than the distance covered
-        path = sum(abs(h[i][axis] - h[i - 1][axis]) for i in range(1, len(h)))
+        path = sum(abs(seg[i][axis] - seg[i - 1][axis]) for i in range(1, len(seg)))
         if path > abs(main) * 1.6:
             self.reason = "wobbly / waving"
             return None
@@ -320,16 +452,16 @@ class GestureDetector:
             return None
 
         # closing the hand moves its centre down a little: that is not a swipe
-        if _closing(h, c.require_open_palm, direction == DOWN):
+        if _closing(seg, c.require_open_palm, direction == DOWN):
             self.reason = "hand closing, not a swipe"
             h.clear()
             return None
 
         # the hand shape during the swipe decides: open = windows, V sign = tabs, anything else = ignored.
         # Blurry frames read as "other", so only a share of the frames needs the shape.
-        n_open = sum(s[3] == OPEN for s in h)
-        n_two = sum(s[3] == TWO for s in h)
-        enough = max(2, len(h) * c.pose_ratio)
+        n_open = sum(s[3] == OPEN for s in seg)
+        n_two = sum(s[3] == TWO for s in seg)
+        enough = max(2, len(seg) * c.pose_ratio)
         if axis == 1 and n_two >= enough and n_two > n_open:
             direction = TAB_RIGHT if dx > 0 else TAB_LEFT
         elif c.require_open_palm and n_open < enough:
@@ -339,13 +471,40 @@ class GestureDetector:
             self.reason = "show an open hand (or V sign) for a moment first"
             return None
 
-        self.last_swipe_t = t
-        self.last_dir = direction
-        self.engaged_until = t + c.engage_window  # chained swipes don't need a new pause each time
-        self.rested = False
+        self._cand_need, self._cand_start = need, seg[0]
         self.reason = ""
-        h.clear()
-        return direction
+        return direction  # a candidate: _stroke decides when (and whether) it fires
+
+
+TURN_MIN = 0.06                 # a change of direction counts as a turn once the hand went back this far
+
+
+def _from_last_turn(rows):
+    """(rows from the last change of direction on the main axis, number of turns). A 3-frame average
+    keeps landmark jitter from looking like turns."""
+    n = len(rows)
+    sm = [(sum(r[1] for r in rows[max(0, i - 1):i + 2]) / len(rows[max(0, i - 1):i + 2]),
+           sum(r[2] for r in rows[max(0, i - 1):i + 2]) / len(rows[max(0, i - 1):i + 2])) for i in range(n)]
+    best = None
+    for a in (0, 1):
+        turns, dirn, ext, last = 0, 0, 0, 0
+        for i in range(1, n):
+            v = sm[i][a]
+            if dirn == 0:
+                if abs(v - sm[0][a]) >= TURN_MIN:
+                    dirn = 1 if v > sm[0][a] else -1
+                    ext = i
+                elif abs(v - sm[0][a]) > abs(sm[ext][a] - sm[0][a]):
+                    ext = i
+            elif (v - sm[ext][a]) * dirn > 0:
+                ext = i
+            elif (sm[ext][a] - v) * dirn >= TURN_MIN:
+                turns, last, dirn, ext = turns + 1, ext, -dirn, i
+        run = abs(sm[-1][a] - sm[last][a])
+        if best is None or run > best[0]:
+            best = (run, last, turns)
+    _, last, turns = best
+    return rows[last:] if n - last >= 3 else rows, turns
 
 
 def _closing(h, shape_matters=True, downward=True):
