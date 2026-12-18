@@ -316,7 +316,9 @@ def test_fist_labelled_thumbs_up_does_not_open_apps():
     assert resolve_pose("Thumb_Up", 0.9, OTHER, lm=fake_hand("up")) == (THUMBS_UP, True)
     pose, sure = resolve_pose("Thumb_Up", 0.9, OTHER, lm=fake_hand("across"))
     assert pose != THUMBS_UP and not sure
-    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("up")) == (OTHER, False)  # not sure enough
+    # 0.6.4, owner's request: 50-65% sure is enough when the thumb clearly points up (was: not sure enough)
+    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("up")) == (THUMBS_UP, True)
+    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("across"))[0] != THUMBS_UP
     assert resolve_pose("Closed_Fist", 0.8, OTHER) == (FIST, True)
 
 
@@ -497,12 +499,12 @@ def test_shape_check_does_not_turn_other_hands_into_thumbs_up():
     loose[8], loose[12] = P(0.20, 0.30), P(0.20, 0.37)                          # fingers out
     assert resolve_pose("None", 0.9, OTHER, lm=loose)[0] != THUMBS_UP
     assert resolve_pose("Open_Palm", 0.9, OTHER, lm=side_thumbs_up()) == (OPEN, True)  # model sure of another sign
-    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("up")) == (OTHER, False)   # unsure model: unchanged
+    assert resolve_pose("Thumb_Up", 0.6, OTHER, lm=fake_hand("across"))[0] != THUMBS_UP  # unsure + thumb across
 
 
 def test_unclear_sign_says_why():
     from swipe_switcher.gestures import pose_problem
-    assert "55%" in pose_problem("Thumb_Up", 0.55, fake_hand("up"))
+    assert "55%" in pose_problem("Thumb_Up", 0.55, fake_hand("across"))
     assert "thumb" in pose_problem("Thumb_Up", 0.9, fake_hand("across"))
     assert pose_problem("Thumb_Up", 0.9, fake_hand("up")) == ""
     assert pose_problem("Open_Palm", 0.3) == ""
@@ -538,3 +540,12 @@ def test_swipe_right_after_lifting_and_a_short_pause_still_works():
     out, t, (x, y) = lift(d, TWO, 0.5, -1)                 # hand lifted, held ~0.6 s
     out += feed(d, line(x, y, x + 0.3, y, 0.25), pose=TWO, hold=0.0, start=t)
     assert out == [TAB_RIGHT]
+
+
+# ---- 0.6.4: the right hand's thumbs up stopped at 64% (needs 65%) ---------------------------
+def test_thumbs_up_at_64_percent_counts_when_the_shape_is_clear():
+    for flip in (False, True):
+        assert resolve_pose("Thumb_Up", 0.64, OTHER, lm=side_thumbs_up(flip)) == (THUMBS_UP, True)
+        assert resolve_pose("Thumb_Up", 0.52, OTHER, lm=side_thumbs_up(flip)) == (THUMBS_UP, True)
+    assert resolve_pose("Thumb_Up", 0.45, OTHER) == (OTHER, False)        # below the model minimum, no hand points
+    assert resolve_pose("Thumb_Up", 0.64, OTHER)[1] is False               # no hand points: still needs 65%
