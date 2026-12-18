@@ -1,7 +1,13 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.8:** swipe up works reliably again. Lifting your arm tilts the palm, and that was mistaken for the hand
+**New in 0.5.9:** Linux: the app gestures open Chrome, Brave and VS Code again. The installed app passed its own
+bundled libraries on to the programs it started, so they quit at once; it now starts them with your normal desktop
+setup (the same fix covers wmctrl focusing, the lock command and the updater). Thumbs up and the other hold signs
+fire reliably: a blurry or unsure frame no longer restarts the 1-second count, and "too short" no longer shows
+while you hold a sign.
+
+**0.5.8:** swipe up works reliably again. Lifting your arm tilts the palm, and that was mistaken for the hand
 closing; swipe up right after swipe down (restore after minimise) now works after a short pause, with a normal-sized
 move; up/down need a little less distance. In tests, swipe up went from 86% to 100% recognised, and the guards
 against accidental swipes still hold.

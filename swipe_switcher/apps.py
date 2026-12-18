@@ -21,6 +21,8 @@ import sys
 import threading
 import time
 
+from .system import child_env
+
 # well-known apps: matched by the config name, title or program
 KNOWN = {
     "chrome": {
@@ -157,7 +159,7 @@ class AppFocus:
                 subprocess.Popen(cmd, creationflags=flags, close_fds=True,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
-                subprocess.Popen(cmd, start_new_session=True,
+                subprocess.Popen(cmd, start_new_session=True, env=child_env(),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.log(f"   starting {os.path.basename(cmd[0]) if cmd[0] != 'flatpak' else cmd[-1]}")
             return True
@@ -218,7 +220,8 @@ def find_program(p, app):
             return [found]
     if p.get("flatpak") and shutil.which("flatpak"):
         try:
-            ok = subprocess.run(["flatpak", "info", p["flatpak"]], capture_output=True, timeout=3).returncode == 0
+            ok = subprocess.run(["flatpak", "info", p["flatpak"]], capture_output=True, timeout=3,
+                                env=child_env()).returncode == 0
         except (OSError, subprocess.SubprocessError):
             ok = False
         if ok:
@@ -368,7 +371,7 @@ def win_focus(hwnd, keys):
 def x11_windows():
     """[(id, wm_class, title)] from wmctrl -lx."""
     try:
-        out = subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True, timeout=3).stdout
+        out = subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True, timeout=3, env=child_env()).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     wins = []
@@ -392,5 +395,6 @@ def x11_find(title, classes):
 
 
 def x11_focus(wid):
-    subprocess.run(["wmctrl", "-i", "-a", wid], check=False)
-    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"], check=False)
+    subprocess.run(["wmctrl", "-i", "-a", wid], check=False, env=child_env())
+    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"], check=False,
+                   env=child_env())

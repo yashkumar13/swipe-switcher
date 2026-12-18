@@ -16,6 +16,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from . import __version__
+from .system import child_env
 
 REPO = "yashkumar13/swipe-switcher"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -111,7 +112,7 @@ def install(path):
         subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
                          creationflags=flags, close_fds=True)
         return
-    r = subprocess.run(["pkexec", "dpkg", "-i", path], capture_output=True, text=True)
+    r = subprocess.run(["pkexec", "dpkg", "-i", path], capture_output=True, text=True, env=child_env())
     if r.returncode != 0:
         raise OSError((r.stderr or r.stdout or "install was cancelled").strip().splitlines()[-1])
 
@@ -119,5 +120,5 @@ def install(path):
 def restart():
     """Linux: open the freshly installed app a moment after this one has quit (only one copy may run)."""
     exe = os.path.join(DEB_DIR, "SwipeSwitcher")
-    subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0"', exe], start_new_session=True, close_fds=True,
+    subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0"', exe], start_new_session=True, close_fds=True, env=child_env(),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

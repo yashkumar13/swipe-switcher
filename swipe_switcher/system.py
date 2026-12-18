@@ -5,6 +5,32 @@ import shlex
 import subprocess
 import sys
 
+
+def child_env():
+    """Environment for programs we start (Chrome, VS Code, wmctrl...).
+
+    The bundled (PyInstaller) app points LD_LIBRARY_PATH and some Qt / SSL variables at its own
+    private libraries. Programs started with that load the wrong libraries and quit at once,
+    so give them the environment the user's desktop gave us."""
+    env = dict(os.environ)
+    if not getattr(sys, "frozen", False) or sys.platform == "win32":
+        return env
+    bundle = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    for var in ("LD_LIBRARY_PATH", "LD_PRELOAD"):
+        orig = env.pop(var + "_ORIG", None)
+        if orig is not None:
+            env[var] = orig
+        elif var in env and bundle in env[var]:
+            parts = [p for p in env[var].split(os.pathsep) if p and bundle not in p]
+            if parts:
+                env[var] = os.pathsep.join(parts)
+            else:
+                del env[var]
+    for k in list(env):
+        if k not in ("PATH", "LD_LIBRARY_PATH", "LD_PRELOAD") and bundle in env[k]:
+            del env[k]  # QT_PLUGIN_PATH, SSL_CERT_FILE, GTK paths... pointing into the bundle
+    return env
+
 APP_NAME = "Swipe Switcher"
 APP_ID = "swipe-switcher"
 
@@ -104,7 +130,7 @@ def fix_key_permission():
     user = os.environ.get("USER") or os.getlogin()
     script = LINUX_SETUP.format(user=user)
     try:
-        r = subprocess.run(["pkexec", "sh", "-c", script], capture_output=True, text=True, timeout=120)
+        r = subprocess.run(["pkexec", "sh", "-c", script], capture_output=True, text=True, timeout=120, env=child_env())
     except FileNotFoundError:
         return False, "pkexec not found. Run in a terminal:  sudo sh linux-setup.sh"
     except subprocess.TimeoutExpired:

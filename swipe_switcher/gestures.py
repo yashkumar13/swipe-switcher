@@ -32,6 +32,7 @@ VERTICAL_CROSS = 0.4            # up/down must be straighter than left/right (ar
 VERTICAL_EXTRA = 1.1            # and a little longer
 FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand coming back, not a lock
 SWIPE_POSES = (OPEN, TWO)
+HOLD_GRACE = 0.35               # s: a hold survives this long of blurry / unsure frames
 
 # MediaPipe Gesture Recognizer labels -> our hand shapes
 MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN, "Closed_Fist": FIST, "Pointing_Up": POINT_UP}
@@ -137,6 +138,7 @@ class GestureDetector:
         self.still_since = None
         self.prev = None
         self.hold_pose, self.hold_since, self.hold_fired = None, None, False
+        self.hold_seen = -1e9                # last frame the held sign was really seen
         self.streak_pose, self.streak = None, 0
         self.engaged_until = -1e9          # an open hand / V sign was clearly shown: swipes allowed until then
         self.reason = ""                    # why the last movement didn't count (for --debug)
@@ -184,6 +186,9 @@ class GestureDetector:
         held = self._hold(t, pose if sure else None, speed)
         if held:
             return held
+        if self.hold_pose in HOLD_POSES and not self.hold_fired:
+            self.reason = ""  # holding a sign: not a swipe attempt
+            return None
         if t - self.hand_since < c.settle_time:  # hand just came into view
             return None
         return self._swipe(t, x, y, pose, sure, open_)
@@ -193,8 +198,13 @@ class GestureDetector:
         """Thumbs up / I-love-you sign held still -> that gesture, once per hold."""
         c = self.cfg
         if pose != self.hold_pose:
+            if (self.hold_pose in HOLD_POSES and pose not in HOLD_POSES and pose not in SWIPE_POSES
+                    and t - self.hold_seen < HOLD_GRACE):
+                return None  # one blurry / unsure frame mid-hold: keep counting
             self.hold_pose, self.hold_since, self.hold_fired = pose, t, False
+            self.hold_seen = t
             return None
+        self.hold_seen = t
         if pose not in HOLD_POSES or self.hold_fired or speed > c.still_speed * 2:
             if speed > c.still_speed * 2:
                 self.hold_since = t

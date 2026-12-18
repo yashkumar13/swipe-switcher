@@ -440,3 +440,27 @@ def test_dropping_hand_right_after_down_does_not_restore():
     # no pause: hand goes straight back up
     out, _ = feed_open(d, line(0.5, 0.65, 0.5, 0.3, 0.3), [1.6] * 9, hold=0.0, start=t)
     assert out == []
+
+
+def test_thumbs_up_hold_survives_unsure_frames():
+    """The model sometimes loses confidence for a frame or two: the hold must keep counting."""
+    d = SwipeDetector(Config())
+    out, t = [], 0.0
+    for i in range(int(1.6 * FPS)):
+        flicker = i % 7 == 3  # every ~0.23 s one unsure frame
+        r = d.update(t, 0.5 + 0.004 * (i % 3), 0.5, OTHER if flicker else THUMBS_UP, not flicker)
+        out += [r] if r else []
+        t += 1 / FPS
+    assert out == [THUMBS_UP]
+    assert d.reason == ""
+
+
+def test_hold_resets_when_hand_changes_to_open():
+    d = SwipeDetector(Config())
+    out, t = [], 0.0
+    for i in range(int(1.6 * FPS)):
+        pose = THUMBS_UP if (i // 10) % 2 == 0 else OPEN  # switching every 1/3 s: never held long enough
+        r = d.update(t, 0.5, 0.5, pose, True)
+        out += [r] if r else []
+        t += 1 / FPS
+    assert THUMBS_UP not in out

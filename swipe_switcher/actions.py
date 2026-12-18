@@ -17,6 +17,7 @@ import subprocess
 import time
 
 from .apps import AppFocus
+from .system import child_env
 
 # Linux desktops: (show desktop, maximise window). GNOME is read from its settings instead.
 DESKTOP_KEYS = {
@@ -34,7 +35,7 @@ def gnome_binding(name):
     """GNOME's shortcut for e.g. "show-desktop" as "super+d", "" if none is set, None if unknown."""
     try:
         out = subprocess.run(["gsettings", "get", "org.gnome.desktop.wm.keybindings", name],
-                             capture_output=True, text=True, timeout=3).stdout.strip()
+                             capture_output=True, text=True, timeout=3, env=child_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
     accels = re.findall(r"'([^']+)'", out)
@@ -194,7 +195,7 @@ class Actions:
         for cmd in (["loginctl", "lock-session"], ["xdg-screensaver", "lock"]):
             if shutil.which(cmd[0]):
                 try:
-                    if subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0:
+                    if subprocess.run(cmd, capture_output=True, timeout=5, env=child_env()).returncode == 0:
                         return
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -212,7 +213,7 @@ class Actions:
         if self.kind == "windows":
             self.keys.combo("super+d")  # toggles: press again to bring the windows back
         elif self.wmctrl:
-            subprocess.run(["wmctrl", "-k", "on" if on else "off"], check=False)
+            subprocess.run(["wmctrl", "-k", "on" if on else "off"], check=False, env=child_env())
         else:
             self.keys.combo(self.show_keys)  # Linux show-desktop shortcuts toggle too
 
