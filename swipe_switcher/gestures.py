@@ -33,6 +33,8 @@ VERTICAL_EXTRA = 1.1            # and a little longer
 FIST_AFTER_SWIPE = 2.0           # s: a fist this soon after a swipe is the hand coming back, not a lock
 SWIPE_POSES = (OPEN, TWO)
 HOLD_GRACE = 0.35               # s: a hold survives this long of blurry / unsure frames
+STEADY_SPAN = 0.1               # s: steadiness is measured over this long
+ENGAGE_STILL = 2                # engaging: hand slower than this x still_speed (lifting it doesn't count)
 
 # MediaPipe Gesture Recognizer labels -> our hand shapes
 MODEL_LABELS = {"Open_Palm": OPEN, "Victory": TWO, "Thumb_Up": THUMBS_UP, "ILoveYou": LOVE_YOU, "Thumb_Down": THUMBS_DOWN, "Closed_Fist": FIST, "Pointing_Up": POINT_UP}
@@ -162,6 +164,7 @@ class GestureDetector:
     def __init__(self, cfg):
         self.cfg = cfg
         self.history = collections.deque()  # (t, x, y, pose) inside the swipe window
+        self.recent = collections.deque()   # (t, x, y) of the last ~0.15 s: is the hand steady?
         self.hand_since = None
         self.lost_since = None
         self.last_swipe_t = -1e9
@@ -184,6 +187,7 @@ class GestureDetector:
                 self.lost_since = t
             if t - self.lost_since > c.lost_grace:
                 self.history.clear()
+                self.recent.clear()
                 self.hand_since = self.prev = self.still_since = None
                 self.hold_pose = None
                 self.streak = 0
@@ -207,10 +211,20 @@ class GestureDetector:
 
         # intent: a swipe only counts if an open hand / V sign was clearly recognised for a few
         # frames in a row just before it ("engage" first, then move), like a clutch
+        # The hand must be (nearly) still while it's shown: a hand being lifted into place shows the
+        # shape too, and its curve up and out to the side used to count as a swipe (0.6.3)
+        # steadiness over ~0.1 s, not frame to frame: landmark jitter alone looks like movement
+        self.recent.append((t, x, y))
+        while len(self.recent) > 2 and t - self.recent[1][0] >= STEADY_SPAN:
+            self.recent.popleft()
+        t0, x0, y0 = self.recent[0]
+        steady = t - t0 >= STEADY_SPAN * 0.9 and math.hypot(x - x0, y - y0) / (t - t0) < c.still_speed * ENGAGE_STILL
         if sure and pose in SWIPE_POSES:
             self.streak = self.streak + 1 if pose == self.streak_pose else 1
             self.streak_pose = pose
-            if self.streak >= c.engage_frames:
+            if self.streak >= c.engage_frames and steady:
+                if t > self.engaged_until:
+                    self.history.clear()  # just engaged: the movement before (the lift) isn't part of a swipe
                 self.engaged_until = t + c.engage_window
         elif sure:
             self.streak = 0
@@ -324,6 +338,7 @@ class GestureDetector:
 
         self.last_swipe_t = t
         self.last_dir = direction
+        self.engaged_until = t + c.engage_window  # chained swipes don't need a new pause each time
         self.rested = False
         self.reason = ""
         h.clear()
