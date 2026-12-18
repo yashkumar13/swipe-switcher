@@ -34,7 +34,8 @@ Priority: optional
 Architecture: amd64
 Maintainer: yashkumar13 <yashkumar13@users.noreply.github.com>
 Installed-Size: $SIZE
-Recommends: wmctrl, libxcb-cursor0
+Depends: wmctrl
+Recommends: libxcb-cursor0
 Homepage: https://github.com/yashkumar13/swipe-switcher
 Description: Switch windows, tabs and apps with hand gestures
  Watches your webcam for hand gestures: swipe to switch windows (Alt+Tab),

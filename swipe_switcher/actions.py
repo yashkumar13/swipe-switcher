@@ -105,6 +105,7 @@ class Actions:
 
     # ---- gestures ----------------------------------------------------------
     def handle(self, gesture):
+        self.note = ""
         action = self.cfg.gestures.get(gesture, "none")
         if action == "next_window":
             self._switch(True)
@@ -181,6 +182,7 @@ class Actions:
             return
         if self.focus.bring(name, app):
             self.minimized = False
+        self.note = self.focus.note
 
     def _lock(self):
         """Windows+L. Windows ignores a faked Win+L, so call its lock function; Linux asks the session."""

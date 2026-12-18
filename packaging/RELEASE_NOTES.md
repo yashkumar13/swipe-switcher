@@ -1,7 +1,13 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.5.9:** Linux: the app gestures open Chrome, Brave and VS Code again. The installed app passed its own
+**New in 0.6.0:** choose per app what its gesture does when the app is already open: **switch to it (maximised)**,
+the default, or **always open a new window** (Apps page). Linux: switching no longer opens a second Chrome / VS Code
+window. On Wayland (Ubuntu's default) it switches through the app's place in your dock, found automatically: pin the
+app to the dock (right-click its icon → Pin to Dash). If an open app isn't pinned, the app tells you instead of
+opening a duplicate. On X11, wmctrl is now installed with the app. The in-app updater installs new dependencies.
+
+**0.5.9:** Linux: the app gestures open Chrome, Brave and VS Code again. The installed app passed its own
 bundled libraries on to the programs it started, so they quit at once; it now starts them with your normal desktop
 setup (the same fix covers wmctrl focusing, the lock command and the updater). Thumbs up and the other hold signs
 fire reliably: a blurry or unsure frame no longer restarts the 1-second count, and "too short" no longer shows

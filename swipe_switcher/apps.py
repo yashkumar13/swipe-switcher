@@ -34,6 +34,9 @@ KNOWN = {
                 r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"],
         "linux": ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],
         "flatpak": "com.google.Chrome",
+        "desktop": ("google-chrome.desktop", "com.google.Chrome.desktop", "chromium.desktop", "chromium-browser.desktop",
+                    "chromium_chromium.desktop"),
+        "new_args": ["--new-window"],
     },
     "brave": {
         "match": ("brave", "brave browser", "brave-browser"),
@@ -44,6 +47,8 @@ KNOWN = {
                 r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"],
         "linux": ["brave-browser", "brave-browser-stable", "brave"],
         "flatpak": "com.brave.Browser",
+        "desktop": ("brave-browser.desktop", "com.brave.Browser.desktop", "brave_brave.desktop"),
+        "new_args": ["--new-window"],
     },
     "edge": {
         "match": ("edge", "microsoft edge", "msedge"),
@@ -53,6 +58,8 @@ KNOWN = {
                 r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"],
         "linux": ["microsoft-edge", "microsoft-edge-stable"],
         "flatpak": "com.microsoft.Edge",
+        "desktop": ("microsoft-edge.desktop", "com.microsoft.Edge.desktop"),
+        "new_args": ["--new-window"],
     },
     "firefox": {
         "match": ("firefox", "mozilla firefox"),
@@ -62,6 +69,8 @@ KNOWN = {
                 r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe"],
         "linux": ["firefox"],
         "flatpak": "org.mozilla.firefox",
+        "desktop": ("firefox.desktop", "firefox_firefox.desktop", "org.mozilla.firefox.desktop"),
+        "new_args": ["--new-window"],
     },
     "spotify": {
         "match": ("spotify",),
@@ -70,6 +79,8 @@ KNOWN = {
         "win": [r"%APPDATA%\Spotify\Spotify.exe"],
         "linux": ["spotify"],
         "flatpak": "com.spotify.Client",
+        "desktop": ("spotify.desktop", "spotify_spotify.desktop", "com.spotify.Client.desktop"),
+        "new_args": [],
     },
     "code": {
         "match": ("vs code", "vscode", "code", "visual studio code"),
@@ -80,6 +91,8 @@ KNOWN = {
                 r"%ProgramFiles(x86)%\Microsoft VS Code\Code.exe"],
         "linux": ["code"],
         "flatpak": "com.visualstudio.code",
+        "desktop": ("code.desktop", "code_code.desktop", "com.visualstudio.code.desktop"),
+        "new_args": ["--new-window"],
     },
 }
 
@@ -106,7 +119,8 @@ def profile(name, app):
     base = os.path.basename(prog).lower()
     procs = (base, base + ".exe") if base and not base.endswith(".exe") else ((base,) if base else ())
     return {"procs": procs, "classes": (base.replace(".exe", ""),) if base else (),
-            "win": [prog] if prog else [], "linux": [prog] if prog else [], "flatpak": None}
+            "win": [prog] if prog else [], "linux": [prog] if prog else [], "flatpak": None,
+            "desktop": (base.replace(".exe", "") + ".desktop",) if base else (), "new_args": []}
 
 
 class AppFocus:
@@ -115,44 +129,68 @@ class AppFocus:
         self.keys = keys
         self.max_keys = max_keys
         self.log = log
-        self.wmctrl = kind == "x11" and shutil.which("wmctrl") is not None
+        has_wmctrl = shutil.which("wmctrl") is not None
+        self.wmctrl = kind == "x11" and has_wmctrl
+        # Wayland: apps under XWayland (often Chrome, VS Code) can still be found this way
+        self.xwayland = kind != "x11" and has_wmctrl and bool(os.environ.get("DISPLAY"))
+        self.note = ""  # why the last request couldn't be done, for the GUI
 
     def bring(self, name, app):
+        """mode "focus" (default): switch to its open window, maximised, or start it.
+        mode "new": always open a new window."""
+        self.note = ""
         title = app.get("title") or name
         p = profile(name, app)
+        new = app.get("mode") == "new"
         if self.kind == "windows":
-            hwnd = win_find(title, p["procs"])
+            hwnd = None if new else win_find(title, p["procs"])
             if hwnd:
                 win_focus(hwnd, self.keys)
                 return "focused"
-            if self._start(p, app):
-                threading.Thread(target=self._wait_win, args=(title, p), daemon=True).start()
+            before = set(h for h, *_ in win_windows()) if new else set()
+            if self._start(p, app, new):
+                threading.Thread(target=self._wait_win, args=(title, p, before), daemon=True).start()
                 return "started"
         elif self.wmctrl:
-            wid = x11_find(title, p["classes"])
+            wid = None if new else x11_find(title, p["classes"])
             if wid:
                 x11_focus(wid)
                 return "focused"
-            if self._start(p, app):
-                threading.Thread(target=self._wait_x11, args=(title, p), daemon=True).start()
+            before = set(w for w, *_ in x11_windows()) if new else set()
+            if self._start(p, app, new):
+                threading.Thread(target=self._wait_x11, args=(title, p, before), daemon=True).start()
                 return "started"
         else:
-            slot = int(app.get("slot") or 0)
-            if slot and self.keys and running(p["procs"]):
-                self.keys.combo(f"super+{slot}")
-                time.sleep(0.25)
-                self.keys.combo(self.max_keys)
-                return "focused"
-            if self._start(p, app):
+            if not new and running(p["procs"]):
+                slot = int(app.get("slot") or 0) or dock_slot(p)
+                if slot and self.keys:
+                    self.keys.combo(f"super+{slot % 10}")  # the dock switches to its open window
+                    time.sleep(0.3)
+                    self.keys.combo(self.max_keys)
+                    return "focused"
+                wid = x11_find(title, p["classes"]) if self.xwayland else None
+                if wid:
+                    x11_focus(wid)
+                    return "focused"
+                # opening it again would only make a second window: say how to fix it instead
+                self.note = (f"{name} is open, but can't be switched to: pin {name} to your dock "
+                             "(right-click its icon → Pin to Dash)" if self.kind != "x11" else
+                             f"{name} is open, but can't be switched to: install wmctrl (sudo apt install wmctrl)")
+                self.log("   " + self.note)
+                return None
+            if self._start(p, app, new):
                 return "started"
-        self.log(f"   couldn't find or start {name}: set its program in the Apps page")
+        self.note = self.note or f"couldn't find or start {name}: set its program in the Apps page"
+        self.log("   " + self.note)
         return None
 
     # ---- starting ----------------------------------------------------------
-    def _start(self, p, app):
+    def _start(self, p, app, new=False):
         cmd = find_program(p, app)
         if not cmd:
             return False
+        if new:
+            cmd = cmd + list(p.get("new_args", []))
         try:
             if sys.platform == "win32":
                 flags = 0x00000008 | 0x08000000  # DETACHED_PROCESS | CREATE_NO_WINDOW
@@ -167,21 +205,21 @@ class AppFocus:
             self.log(f"   couldn't start {cmd[0]}: {e}")
             return False
 
-    def _wait_win(self, title, p, timeout=12.0):
+    def _wait_win(self, title, p, skip=(), timeout=12.0):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             time.sleep(0.3)
-            hwnd = win_find(title, p["procs"])
+            hwnd = win_find(title, p["procs"], skip)
             if hwnd:
                 time.sleep(0.4)  # let it finish drawing
                 win_focus(hwnd, self.keys)
                 return
 
-    def _wait_x11(self, title, p, timeout=12.0):
+    def _wait_x11(self, title, p, skip=(), timeout=12.0):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             time.sleep(0.3)
-            wid = x11_find(title, p["classes"])
+            wid = x11_find(title, p["classes"], skip)
             if wid:
                 time.sleep(0.4)
                 x11_focus(wid)
@@ -245,6 +283,37 @@ def _app_path(exe):
         except OSError:
             pass
     return None
+
+
+def dock_slot(p):
+    """GNOME / Ubuntu dock: the app's place among the pinned apps (1-10), or 0.
+    Super+N then switches to its open window (or starts it)."""
+    desk = (os.environ.get("XDG_CURRENT_DESKTOP", "") + os.environ.get("DESKTOP_SESSION", "")).lower()
+    if "gnome" not in desk and "ubuntu" not in desk:
+        return 0
+    try:
+        out = subprocess.run(["gsettings", "get", "org.gnome.shell", "favorite-apps"],
+                             capture_output=True, text=True, timeout=3, env=child_env()).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return slot_in(out, p.get("desktop", ()))
+
+
+def slot_in(favorites, desktop_ids):
+    """Position (1-10) of the first of desktop_ids in gsettings' favorite-apps output."""
+    import ast
+    text = favorites.strip()
+    if text.startswith("@as"):
+        text = text[3:].strip()
+    try:
+        favs = [str(f).lower() for f in ast.literal_eval(text or "[]")]
+    except (ValueError, SyntaxError):
+        return 0
+    ids = {d.lower() for d in desktop_ids}
+    for i, f in enumerate(favs[:10]):
+        if f in ids:
+            return i + 1
+    return 0
 
 
 def running(procs):
@@ -345,8 +414,8 @@ def win_windows():
     return out
 
 
-def win_find(title, procs):
-    wins = win_windows()
+def win_find(title, procs, skip=()):
+    wins = [w for w in win_windows() if w[0] not in skip]
     procs = {p.lower() for p in procs if p}
     for hwnd, _, exe in wins:  # by program first: titles change (tabs, files)
         if exe in procs:
@@ -382,8 +451,8 @@ def x11_windows():
     return wins
 
 
-def x11_find(title, classes):
-    wins = x11_windows()
+def x11_find(title, classes, skip=()):
+    wins = [w for w in x11_windows() if w[0] not in skip]
     for wid, cls, _ in wins:
         if any(c and c in cls.split(".") for c in classes):
             return wid

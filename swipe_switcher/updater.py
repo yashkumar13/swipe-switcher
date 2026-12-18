@@ -112,7 +112,10 @@ def install(path):
         subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
                          creationflags=flags, close_fds=True)
         return
-    r = subprocess.run(["pkexec", "dpkg", "-i", path], capture_output=True, text=True, env=child_env())
+    # apt also installs new dependencies (e.g. wmctrl); plain dpkg if apt is busy
+    path = os.path.abspath(path)
+    r = subprocess.run(["pkexec", "sh", "-c", 'apt-get install -y "$0" || dpkg -i "$0"', path],
+                       capture_output=True, text=True, env=child_env())
     if r.returncode != 0:
         raise OSError((r.stderr or r.stdout or "install was cancelled").strip().splitlines()[-1])
 

@@ -110,6 +110,8 @@ class Engine:
                     self.log(f"!! action: {type(e).__name__}: {e}")
                     action = "failed"
                 self.on_event("gesture", (gesture, action))
+                if getattr(actions, "note", ""):
+                    self.on_event("reason", "!" + actions.note)
                 label, label_until = f"{gesture.replace('_', ' ')}: {action}".upper(), t + 0.8
             actions.tick()
 

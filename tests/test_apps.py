@@ -114,3 +114,73 @@ def test_pointing_up_opens_the_browser():
     from swipe_switcher.gestures import POINT_UP, resolve_pose
     assert resolve_pose("Pointing_Up", 0.8, "other") == (POINT_UP, True)
     assert config.Config().gestures["point_up"] == "app:Chrome"
+
+
+# ---- 0.6.0: switch to the open window, or open a new one -----------------------------------
+class Started(list):
+    def __call__(self, cmd, **kw):
+        self.append(cmd)
+
+
+def wayland(monkeypatch, is_running, slot):
+    started = Started()
+    monkeypatch.setattr(apps, "running", lambda procs: is_running)
+    monkeypatch.setattr(apps, "dock_slot", lambda p: slot)
+    monkeypatch.setattr(apps, "find_program", lambda p, app: ["/usr/bin/google-chrome"])
+    monkeypatch.setattr(apps.subprocess, "Popen", started)
+    monkeypatch.setattr(apps.sys, "platform", "linux")
+    monkeypatch.setattr(apps.time, "sleep", lambda s: None)
+    keys = FakeKeys()
+    f = apps.AppFocus("wayland", keys, "super+up", log=lambda *a: None)
+    f.xwayland = False
+    return f, keys, started
+
+
+def test_wayland_open_app_is_switched_to_through_the_dock(monkeypatch):
+    f, keys, started = wayland(monkeypatch, True, 2)
+    assert f.bring("Chrome", {"program": "chrome"}) == "focused"
+    assert keys.pressed == ["super+2", "super+up"] and started == []
+
+
+def test_wayland_open_but_not_pinned_does_not_open_a_second_window(monkeypatch):
+    f, keys, started = wayland(monkeypatch, True, 0)
+    assert f.bring("Chrome", {"program": "chrome"}) is None
+    assert started == [] and "pin Chrome" in f.note
+
+
+def test_wayland_not_running_starts_it(monkeypatch):
+    f, keys, started = wayland(monkeypatch, False, 2)
+    assert f.bring("Chrome", {"program": "chrome"}) == "started"
+    assert started == [["/usr/bin/google-chrome"]]
+
+
+def test_new_window_mode_always_opens_a_new_window(monkeypatch):
+    f, keys, started = wayland(monkeypatch, True, 2)
+    assert f.bring("Chrome", {"program": "chrome", "mode": "new"}) == "started"
+    assert started == [["/usr/bin/google-chrome", "--new-window"]] and keys.pressed == []
+
+
+def test_x11_new_window_mode_skips_the_open_window(monkeypatch):
+    started = Started()
+    monkeypatch.setattr(apps, "x11_windows", lambda: [("0x1", "google-chrome.google-chrome", "Chrome")])
+    monkeypatch.setattr(apps, "find_program", lambda p, app: ["/usr/bin/google-chrome"])
+    monkeypatch.setattr(apps.subprocess, "Popen", started)
+    monkeypatch.setattr(apps.sys, "platform", "linux")
+    monkeypatch.setattr(apps.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: None})())
+    f = apps.AppFocus("x11", FakeKeys(), "super+up", log=lambda *a: None)
+    f.wmctrl = True
+    assert f.bring("Chrome", {"program": "chrome", "mode": "new"}) == "started"
+    assert started == [["/usr/bin/google-chrome", "--new-window"]]
+    focused = []
+    monkeypatch.setattr(apps, "x11_focus", focused.append)
+    assert f.bring("Chrome", {"program": "chrome"}) == "focused" and focused == ["0x1"]
+
+
+def test_dock_position_from_gnome_favorites():
+    fav = "['org.gnome.Nautilus.desktop', 'google-chrome.desktop', 'code.desktop']"
+    assert apps.slot_in(fav, apps.KNOWN["chrome"]["desktop"]) == 2
+    assert apps.slot_in(fav, apps.KNOWN["code"]["desktop"]) == 3
+    assert apps.slot_in("@as []", apps.KNOWN["brave"]["desktop"]) == 0
+    assert apps.slot_in("garbage", apps.KNOWN["brave"]["desktop"]) == 0
+    snap = "['firefox_firefox.desktop', 'code_code.desktop']"
+    assert apps.slot_in(snap, apps.KNOWN["code"]["desktop"]) == 2

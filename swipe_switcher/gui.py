@@ -648,15 +648,17 @@ class Window(QMainWindow):
         for name, title, prog in apps.PRESETS:
             add_menu.addAction(name, lambda n=name, t=title, p=prog: self._add_preset(n, t, p))
         add_menu.addSeparator()
-        add_menu.addAction("Other app…", lambda: self._add_app_row("", "", "", 0))
+        add_menu.addAction("Other app…", lambda: self._add_app_row("", "", "", 0, "focus"))
         add.setMenu(add_menu)
         v.addWidget(add, alignment=Qt.AlignLeft)
         tip = Card(pad=16)
         tip.lay.addWidget(label("💡  <b>Window title</b>: a word from the app's window title, e.g. “Visual Studio "
                                 "Code”, “Google Chrome”, “Spotify”.<br><b>Program</b>: how to start it when it "
                                 "isn't open: a name like <i>chrome</i>, <i>code</i>, <i>spotify</i>, or the full "
-                                "path to the app.<br><b>Dock slot</b> (Linux Wayland only, optional): the app's "
-                                "place in your dock, used when it's already open.", "muted", wrap=True))
+                                "path to the app.<br><b>If it's already open</b>: switch to its window, or always open a "
+                                "new one.<br><b>Linux (Wayland)</b>: to switch to an open app, pin it to your dock "
+                                "(right-click its icon → Pin to Dash). Its place is found automatically; "
+                                "<b>Slot</b> sets it by hand.", "muted", wrap=True))
         v.addWidget(tip)
         v.addStretch()
         self.app_rows = []
@@ -666,10 +668,10 @@ class Window(QMainWindow):
         if name in self._app_names():
             QMessageBox.information(self, "Apps", f"{name} is already in your apps.")
             return
-        self._add_app_row(name, title, prog, 0)
+        self._add_app_row(name, title, prog, 0, "focus")
         self._refresh_action_choices()
 
-    def _add_app_row(self, name, title, program, slot):
+    def _add_app_row(self, name, title, program, slot, mode="focus"):
         card = Card(pad=14, spacing=8)
         h = QHBoxLayout()
         h.setSpacing(10)
@@ -696,7 +698,18 @@ class Window(QMainWindow):
         s.setVisible(sys.platform != "win32")
         h.addWidget(rm)
         card.lay.addLayout(h)
-        row = (card, n, t, p, s)
+        mh = QHBoxLayout()
+        mh.setContentsMargins(50, 0, 0, 0)
+        mh.addWidget(label("If it's already open:", "muted"))
+        m = QComboBox()
+        m.setCursor(Qt.PointingHandCursor)
+        m.addItem("Switch to it (maximised)", "focus")
+        m.addItem("Always open a new window", "new")
+        m.setCurrentIndex(1 if mode == "new" else 0)
+        mh.addWidget(m)
+        mh.addStretch()
+        card.lay.addLayout(mh)
+        row = (card, n, t, p, s, m)
         self.app_rows.append(row)
         rm.clicked.connect(lambda: (self.app_rows.remove(row), card.deleteLater()))
         self.apps_box.addWidget(card)
@@ -893,7 +906,7 @@ class Window(QMainWindow):
             card.deleteLater()
         self.app_rows.clear()
         for name, a in c.apps.items():
-            self._add_app_row(name, a.get("title", ""), a.get("program", ""), a.get("slot", 0))
+            self._add_app_row(name, a.get("title", ""), a.get("program", ""), a.get("slot", 0), a.get("mode", "focus"))
         for combo in self.combos.values():
             combo.clear()
         self._refresh_action_choices()
@@ -918,7 +931,7 @@ class Window(QMainWindow):
     def _form_to_config(self):
         c = copy.deepcopy(self.cfg)
         app_map = {}
-        for _, n, t, p, s in self.app_rows:
+        for _, n, t, p, s, m in self.app_rows:
             name = n.text().strip()
             if name:
                 entry = {"title": t.text().strip() or name}
@@ -926,6 +939,8 @@ class Window(QMainWindow):
                     entry["program"] = p.text().strip()
                 if s.value():
                     entry["slot"] = s.value()
+                if m.currentData() == "new":
+                    entry["mode"] = "new"
                 app_map[name] = entry
         c.apps = app_map
         for key, combo in self.combos.items():
@@ -1025,7 +1040,7 @@ class Window(QMainWindow):
             self.last.setText(f"{title}  →  {self._action_text(action)}")
             self.reason.setText("")
         elif kind == "reason":
-            self.reason.setText(f"Didn't count: {data}")
+            self.reason.setText(data[1:] if data.startswith("!") else f"Didn't count: {data}")
         elif kind == "frame" and self.preview_on:
             rgb = data[:, :, ::-1].copy()
             h, w = rgb.shape[:2]
