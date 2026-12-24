@@ -97,7 +97,8 @@ class Engine:
             small = cv2.resize(frame, (cfg.process_width, int(h * cfg.process_width / w)),
                                interpolation=cv2.INTER_AREA) if w > cfg.process_width else frame
             lm, pose, sure = tracker.find(cv2.cvtColor(small, cv2.COLOR_BGR2RGB), t * 1000,
-                                          cfg.min_hand_size, cfg.min_gesture_score)
+                                          cfg.min_hand_size, cfg.min_gesture_score,
+                                          getattr(cfg, "palm_only", True))
             if lm:
                 last_hand = t
                 gesture = detector.update(t, *palm_center(lm), pose, sure, openness(lm))

@@ -22,7 +22,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (100 tests, about 10 s with the GUI test).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (103 tests, about 10 s with the GUI test).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -165,6 +165,15 @@ ILoveYou→love_you, Thumb_Down→thumbs_down, Closed_Fist→fist, Pointing_Up�
   `thumbs_up_shape()` passes (owner's request, 0.6.4: right hand stuck at 64%);
 - 👍/👎 must pass `thumb_points()` geometry (thumb really up/down), or a fist labelled thumbs-up becomes a fist;
 - ✊ must be upright (`fist_upright()`: wrist below the knuckles), else "other".
+- 👍 must also pass `thumb_out()` (beta 0.7.3, owner: a fist with the thumb a little up fired thumbs up): tip ≥
+  `THUMB_ABOVE` 0.4 palm above the top knuckle and ≥ `THUMB_OUT` 0.5 palm from the index knuckle; applies to the
+  confident label, the 50–65% rule and the `thumbs_up_shape()` rescue.
+- Back of the hand (beta 0.7.3, owner): `palm_facing(lm, handed)` = sign of the wrist→index × wrist→pinky winding
+  vs MediaPipe's Left/Right label (on the mirrored picture a right palm has the index knuckle left of the pinky;
+  in 2D a right back looks like a left palm, so the label decides). `tracker.find` turns an open hand / V sign
+  into (other, unsure) when `back_of_hand()`: handedness score ≥ `BACK_HAND_SCORE` 0.8 and not edge-on
+  (`BACK_EDGE`). Settings → Palm only (`palm_only`). Tests: `test_back_of_the_hand_is_not_an_open_palm`,
+  `test_tracker_drops_a_hand_showing_its_back` (needs mediapipe + libgles2, skips otherwise).
 - Fallback finger-geometry pose (`hand_pose`) only counts for swipe shapes and never as "sure".
 - Exception (0.6.1): `thumbs_up_shape()` (4 fingers curled, thumb up ≥ 0.4 palm, within ~40° of vertical, passes
   `thumb_points`) makes a sure thumbs up when the model said None / Closed_Fist / low score, or a 0.5–0.65

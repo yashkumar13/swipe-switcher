@@ -15,7 +15,7 @@ import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions, vision
 
 from .config import config_path
-from .gestures import hand_pose, hand_size, pose_problem, resolve_pose
+from .gestures import OTHER, back_of_hand, hand_pose, hand_size, pose_problem, resolve_pose
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/gesture_recognizer/"
              "gesture_recognizer/float16/1/gesture_recognizer.task")
@@ -46,7 +46,7 @@ class HandTracker:
         self.last_ms = -1
         self.raw = self.why = ""
 
-    def find(self, rgb, t_ms, min_size=0.0, min_score=0.5):
+    def find(self, rgb, t_ms, min_size=0.0, min_score=0.5, palm_only=True):
         """The biggest (nearest) hand: (landmarks, pose, sure) or (None, None, False).
 
         sure = the trained model recognised the shape (not just the finger-position fallback).
@@ -69,6 +69,12 @@ class HandTracker:
         pose, sure = resolve_pose(label, score, hand_pose(lm), min_score, lm)
         self.raw = f"{label} {score:.0%}" if label else ""  # what the model saw, for the preview
         self.why = "" if sure else pose_problem(label, score, lm, min_score)
+        handed, hscore = None, 0.0
+        if i < len(getattr(res, "handedness", [])) and res.handedness[i]:
+            handed, hscore = res.handedness[i][0].category_name, res.handedness[i][0].score
+        if palm_only and back_of_hand(lm, pose, handed, hscore):
+            pose, sure = OTHER, False
+            self.why = "back of the hand: turn your palm to the camera"
         return lm, pose, sure
 
     def close(self):

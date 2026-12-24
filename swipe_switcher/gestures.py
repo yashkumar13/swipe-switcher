@@ -35,6 +35,10 @@ PICK_STILL = 0.05               # the open hand must stay this close (smoothed) 
                                 # is not holding still
 HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN, FIST, POINT_UP)
 LONG_HOLD = (THUMBS_DOWN, FIST)  # need 2x hold_time: harder to do by accident
+THUMB_ABOVE = 0.4               # thumbs up: tip this many palm lengths above the knuckles (a fist with the
+THUMB_OUT = 0.5                 # thumb a little up is ~0.3), and this far from the index knuckle (0.7.3 beta)
+BACK_HAND_SCORE = 0.8           # back of the hand is ignored only when the model is this sure which hand it is
+BACK_EDGE = 0.15                # |palm winding| below this x palm^2: hand edge-on, can't tell palm from back
 HOLD_MIN_SCORE = 0.65            # hold signs fire actions while still: the model must be sure
 AXIS_SWITCH_TIME = (1.0, 2.0)   # s: after up/down, left/right waits 1 s; after left/right, up/down waits 2 s
                                 # (the arm drops and gets lifted back between sideways swipes)
@@ -77,6 +81,8 @@ def resolve_pose(label, score, fallback, min_score=0.5, lm=None):
                 return OTHER, False
             if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
                 return (FIST if pose == THUMBS_UP else OTHER), False
+            if pose == THUMBS_UP and lm is not None and not thumb_out(lm):
+                return FIST, False  # fist with the thumb only a little up (owner, 0.7.3 beta)
             if pose == FIST and lm is not None and not fist_upright(lm):
                 return OTHER, True  # sideways / flat fist: not the lock sign
             return pose, True
@@ -99,6 +105,8 @@ def pose_problem(label, score, lm=None, min_score=0.5):
         return f"{POSE_NAMES[pose]} not clear ({score:.0%} sure, needs {HOLD_MIN_SCORE:.0%}){hint}"
     if pose in (THUMBS_UP, THUMBS_DOWN) and lm is not None and not thumb_points(lm, pose == THUMBS_UP):
         return "thumb not pointing straight " + ("up" if pose == THUMBS_UP else "down")
+    if pose == THUMBS_UP and lm is not None and not thumb_out(lm):
+        return "thumb not up far enough: stick it straight up"
     return ""
 
 
@@ -111,8 +119,35 @@ def thumbs_up_shape(lm):
     palm = _d(w, lm[MIDDLE_BASE]) or 1e-6
     tip, mcp = lm[THUMB_TIP], lm[2]
     rise = mcp.y - tip.y
-    return (thumb_points(lm, True) and rise > 0.4 * palm   # thumb out, not tucked
+    return (thumb_points(lm, True) and thumb_out(lm) and rise > 0.4 * palm   # thumb out, not tucked
             and rise > 1.2 * abs(tip.x - mcp.x))           # upright, not lying across the fist
+
+
+def thumb_out(lm):
+    """Thumb really sticking up out of the fist, not just raised a little: tip well above the knuckles and well
+    away from the index knuckle (a half-raised thumb rests against it)."""
+    palm = _d(lm[WRIST], lm[MIDDLE_BASE]) or 1e-6
+    knuckles = min(lm[i].y for i in (5, 9, 13, 17))
+    return knuckles - lm[THUMB_TIP].y >= THUMB_ABOVE * palm and _d(lm[THUMB_TIP], lm[INDEX_BASE]) >= THUMB_OUT * palm
+
+
+def palm_facing(lm, handed):
+    """True: palm to the camera, False: back of the hand, None: can't tell (hand edge-on, unknown hand).
+    handed: "Left" / "Right" as MediaPipe names it on the mirrored picture (the user's own hand). On the mirrored
+    picture a right palm has its index knuckle left of the pinky knuckle (fingers up); in 2D the back of a right
+    hand looks like a left palm, so the hand label is what tells them apart."""
+    w, i, p = lm[WRIST], lm[INDEX_BASE], lm[17]
+    cross = (i.x - w.x) * (p.y - w.y) - (i.y - w.y) * (p.x - w.x)
+    palm = _d(w, lm[MIDDLE_BASE]) or 1e-6
+    if handed not in ("Left", "Right") or abs(cross) < BACK_EDGE * palm * palm:
+        return None
+    return (cross > 0) == (handed == "Right")
+
+
+def back_of_hand(lm, pose, handed, hand_score):
+    """An open hand / V sign showing its back: not a gesture (owner, 0.7.3 beta). Only when the model is sure which
+    hand it is, so a blurry frame mid-swipe never blocks a swipe."""
+    return pose in SWIPE_POSES and hand_score >= BACK_HAND_SCORE and palm_facing(lm, handed) is False
 
 
 def fist_upright(lm):

@@ -2,7 +2,11 @@
 Don't run both at once (they share the camera). No in-app updates: download new betas here.
 Beta downloads: `SwipeSwitcherBeta-Setup.exe`, `swipe-switcher-beta_<version>_amd64.deb`.
 
-**New in 0.7.2 beta:** on Ubuntu the app makes Alt+Tab go through every window, not one per app, so swipes and the
+**New in 0.7.3 beta:** a fist with the thumb only a little up no longer counts as thumbs up: the thumb has to stick
+up properly. The back of your hand no longer counts as an open hand or V sign: only your palm swipes and opens the
+window picker (Settings → Palm only).
+
+**0.7.2 beta:** on Ubuntu the app makes Alt+Tab go through every window, not one per app, so swipes and the
 window picker reach each window (apps move to Super+Tab). No commands needed; turn it off in Settings → Every window.
 
 **0.7.1 beta: window picker.** Hold your open hand still for about a second: the Alt+Tab window switcher opens

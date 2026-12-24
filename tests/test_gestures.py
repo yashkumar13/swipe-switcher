@@ -603,3 +603,74 @@ def test_closing_the_hand_after_a_swipe_counts_the_swipe_and_never_locks():
     out = feed(d, [(0.4, 0.5)] * 12 + smooth(0.4, 0.68, 0.25), hold=0.0)
     out += feed(d, [(0.68, 0.5)] * 45, pose=FIST, hold=0.0, start=0.7)           # fist straight after
     assert out == [RIGHT]
+
+
+# ---- 0.7.3 beta: a fist with the thumb only a little up counted as thumbs up ---------------------
+def half_thumb_fist(flip=False):
+    """Sideways fist, thumb raised only a little: tip ~0.3 palm above the knuckles, resting near the index."""
+    lm = side_thumbs_up(flip)
+    x = (lambda v: 1 - v) if flip else (lambda v: v)
+    lm[2], lm[3], lm[4] = P(x(0.46), 0.47), P(x(0.455), 0.42), P(x(0.45), 0.365)
+    return lm
+
+
+def test_a_fist_with_the_thumb_a_little_up_is_not_thumbs_up():
+    for flip in (False, True):
+        lm = half_thumb_fist(flip)
+        for label, score in (("Closed_Fist", 0.9), ("Closed_Fist", 0.6), ("Thumb_Up", 0.6), ("Thumb_Up", 0.9),
+                             ("None", 0.7), (None, 0.0)):
+            assert resolve_pose(label, score, OTHER, lm=lm)[0] != THUMBS_UP, (flip, label, score)
+        assert resolve_pose("Thumb_Up", 0.9, OTHER, lm=side_thumbs_up(flip)) == (THUMBS_UP, True)  # real one still counts
+    from swipe_switcher.gestures import pose_problem
+    assert "thumb" in pose_problem("Thumb_Up", 0.9, half_thumb_fist())
+
+
+# ---- 0.7.3 beta: the back of the hand counted as an open palm ------------------------------------
+def upright_open_hand(back=False):
+    """Right hand, fingers up, on the mirrored picture. Palm to the camera: index knuckle left of the pinky.
+    back=True: the same hand turned round (its back to the camera), which mirrors it left-right."""
+    pts = {0: (0.50, 0.80), 5: (0.44, 0.60), 9: (0.50, 0.58), 13: (0.55, 0.59), 17: (0.58, 0.62)}
+    lm = [P(0.5, 0.5)] * 21
+    for i, (x, y) in pts.items():
+        lm[i] = P(1 - x if back else x, y)
+    return lm
+
+
+def test_back_of_the_hand_is_not_an_open_palm():
+    from swipe_switcher.gestures import back_of_hand, palm_facing
+    assert palm_facing(upright_open_hand(), "Right") is True
+    assert palm_facing(upright_open_hand(back=True), "Right") is False
+    assert palm_facing(upright_open_hand(back=True), "Left") is True       # a left palm looks like that
+    assert palm_facing(upright_open_hand(), None) is None
+    assert back_of_hand(upright_open_hand(back=True), OPEN, "Right", 0.95)
+    assert back_of_hand(upright_open_hand(back=True), TWO, "Right", 0.95)
+    assert not back_of_hand(upright_open_hand(), OPEN, "Right", 0.95)     # palm: fine
+    assert not back_of_hand(upright_open_hand(back=True), OPEN, "Right", 0.6)  # model unsure which hand: allow
+    assert not back_of_hand(upright_open_hand(back=True), THUMBS_UP, "Right", 0.95)  # hold signs untouched
+    edge = upright_open_hand()
+    edge[5], edge[17] = P(0.50, 0.60), P(0.505, 0.62)                       # hand edge-on: can't tell
+    assert palm_facing(edge, "Right") is None
+
+
+def test_tracker_drops_a_hand_showing_its_back():
+    import pytest
+    from types import SimpleNamespace as NS
+    try:
+        from swipe_switcher import tracker as tr
+    except (ImportError, OSError):
+        pytest.skip("mediapipe not available here")
+
+    def result(back):
+        return NS(hand_landmarks=[upright_open_hand(back)], gestures=[[NS(category_name="Open_Palm", score=0.95)]],
+                  handedness=[[NS(category_name="Right", score=0.97)]])
+
+    t = object.__new__(tr.HandTracker)
+    t.last_ms, t.raw, t.why = -1, "", ""
+    for back, want in ((False, (OPEN, True)), (True, (OTHER, False))):
+        t.recognizer = NS(recognize_for_video=lambda img, ms, r=result(back): r)
+        rgb = __import__("numpy").zeros((4, 4, 3), "uint8")
+        _, pose, sure = t.find(rgb, 1000 + back)
+        assert (pose, sure) == want
+    assert "back of the hand" in t.why
+    t.recognizer = NS(recognize_for_video=lambda img, ms: result(True))
+    assert t.find(rgb, 2000, palm_only=False)[1:] == (OPEN, True)   # Settings switch off
