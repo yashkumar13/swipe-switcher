@@ -4,19 +4,20 @@ import os
 from swipe_switcher import brand, config, system
 
 
-def test_beta_uses_its_own_settings_autostart_and_menu_entry(monkeypatch, tmp_path):
-    assert brand.BETA and brand.APP_ID == "swipe-switcher-beta" and brand.APP_NAME == "Swipe Switcher Beta"
+def test_each_build_uses_its_own_settings_autostart_and_menu_entry(monkeypatch, tmp_path):
+    names = (("Swipe Switcher Beta", "swipe-switcher-beta", "SwipeSwitcherBeta") if brand.BETA else
+             ("Swipe Switcher", "swipe-switcher", "SwipeSwitcher"))
+    assert (brand.APP_NAME, brand.APP_ID, brand.WIN_DIR) == names
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("APPDATA", str(tmp_path))
-    path = config.config_path()
-    assert ("swipe-switcher-beta" in path or "SwipeSwitcherBeta" in path)
-    assert os.sep + "swipe-switcher" + os.sep not in path and os.sep + "SwipeSwitcher" + os.sep not in path
+    folder = os.path.basename(os.path.dirname(config.config_path()))
+    assert folder == (names[2] if os.name == "nt" else names[1])
     if os.name != "nt":
-        assert system._autostart_file().endswith("swipe-switcher-beta.desktop")
-        assert "Name=Swipe Switcher Beta\n" in system._desktop_entry(["x"])
+        assert system._autostart_file().endswith(names[1] + ".desktop")
+        assert f"Name={names[0]}\n" in system._desktop_entry(["x"])
 
 
-def test_beta_close_button_hides_to_tray_and_quits_without_one(monkeypatch, tmp_path):
+def test_close_button_hides_to_tray_and_quits_without_one(monkeypatch, tmp_path):
     import pytest
     pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")

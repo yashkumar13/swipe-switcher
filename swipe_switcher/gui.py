@@ -1176,8 +1176,8 @@ class Window(QMainWindow):
         self.activateWindow()
 
     def closeEvent(self, ev):
-        # beta (owner's request): X hides the window, gestures keep running, open it again from the tray icon.
-        # Normal app, or no tray to come back from: closing the window quits the app (bug 0.4.2).
+        # owner's request (0.7.0): X hides the window, gestures keep running, open it again from the tray icon.
+        # No tray to come back from: closing the window quits the app.
         if BRAND.CLOSE_TO_TRAY and self.tray and not self.quitting:
             ev.ignore()
             self.hide()
