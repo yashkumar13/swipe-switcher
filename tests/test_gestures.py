@@ -659,6 +659,8 @@ def test_tracker_drops_a_hand_showing_its_back():
         from swipe_switcher import tracker as tr
     except (ImportError, OSError):
         pytest.skip("mediapipe not available here")
+    if not isinstance(getattr(tr, "HandTracker", None), type):
+        pytest.skip("tracker is stubbed here (no mediapipe)")  # tests/test_preview.py stubs it in CI
 
     def result(back):
         return NS(hand_landmarks=[upright_open_hand(back)], gestures=[[NS(category_name="Open_Palm", score=0.95)]],
