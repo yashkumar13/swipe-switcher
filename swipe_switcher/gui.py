@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboB
 
 from . import __version__, apps, config, keys, system, updater
 from . import brand as BRAND
+from .actions import gnome_every_window
 from .engine import Engine, EngineError
 
 # ---------------------------------------------------------------- look
@@ -736,6 +737,10 @@ class Window(QMainWindow):
         self.picker = self._toggle_row(det, "Window picker",
                                        "Hold an open hand still for a second to open the window switcher, move to "
                                        "pick, close or lower your hand to switch")
+        self.every_window = self._toggle_row(det, "Every window (Ubuntu)",
+                                             "Alt+Tab, swipes and the picker go through every window, not one per "
+                                             "app (apps move to Super+Tab). The app sets this for you.")
+        self.every_window.setEnabled(sys.platform.startswith("linux"))
         v.addWidget(det)
 
         cam = Card(pad=22, spacing=16)
@@ -938,6 +943,7 @@ class Window(QMainWindow):
         self.camera.setValue(c.camera)
         self.open_only.setChecked(c.require_open_palm)
         self.picker.setChecked(c.palm_picker)
+        self.every_window.setChecked(c.every_window)
         self.auto_updates.setChecked(c.check_updates)
         try:
             self.autostart.setChecked(system.autostart_enabled())
@@ -973,12 +979,18 @@ class Window(QMainWindow):
         c.camera = self.camera.value()
         c.require_open_palm = self.open_only.isChecked()
         c.palm_picker = self.picker.isChecked()
+        c.every_window = self.every_window.isChecked()
         c.check_updates = self.auto_updates.isChecked()
         return c
 
     def save(self, saved_label=None):
         self.cfg = self._form_to_config()
         config.save(self.cfg)
+        if sys.platform.startswith("linux"):
+            try:
+                gnome_every_window(self.cfg.every_window, config.FileLog())
+            except Exception:
+                pass
         try:
             if self.autostart.isEnabled() and self.autostart.isChecked() != system.autostart_enabled():
                 system.set_autostart(self.autostart.isChecked())

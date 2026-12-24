@@ -2,7 +2,10 @@
 Don't run both at once (they share the camera). No in-app updates: download new betas here.
 Beta downloads: `SwipeSwitcherBeta-Setup.exe`, `swipe-switcher-beta_<version>_amd64.deb`.
 
-**New in 0.7.1 beta: window picker.** Hold your open hand still for about a second: the Alt+Tab window switcher opens
+**New in 0.7.2 beta:** on Ubuntu the app makes Alt+Tab go through every window, not one per app, so swipes and the
+window picker reach each window (apps move to Super+Tab). No commands needed; turn it off in Settings → Every window.
+
+**0.7.1 beta: window picker.** Hold your open hand still for about a second: the Alt+Tab window switcher opens
 and stays open. Move your hand left or right to pick a window (a quick flick moves one window), then close your hand
 or lower it to switch. Letting go without moving keeps the window you're on. Turn it off in Settings → Window picker.
 

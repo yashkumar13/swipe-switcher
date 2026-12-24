@@ -46,6 +46,31 @@ def gnome_binding(name):
     return accel_to_combo(accels[0]) if accels else ""
 
 
+SWITCH_KEYS = (("switch-windows", "['<Alt>Tab']"), ("switch-windows-backward", "['<Shift><Alt>Tab']"),
+               ("switch-applications", "['<Super>Tab']"), ("switch-applications-backward", "['<Shift><Super>Tab']"))
+
+
+def gnome_every_window(on, log=print):
+    """GNOME's Alt+Tab groups windows by app. on: Alt+Tab goes through every window (apps move to Super+Tab), so
+    swipes and the window picker reach each window. off: back to GNOME's defaults. Only touches GNOME, only when
+    needed; returns True if it changed something."""
+    desk = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    if not any(g in desk for g in GNOME_LIKE) or not shutil.which("gsettings"):
+        return False
+    every = gnome_binding("switch-windows") == "alt+tab"
+    if every == on:
+        return False
+    schema = "org.gnome.desktop.wm.keybindings"
+    for name, value in SWITCH_KEYS:
+        cmd = ["gsettings", "set", schema, name, value] if on else ["gsettings", "reset", schema, name]
+        try:
+            subprocess.run(cmd, capture_output=True, timeout=3, env=child_env())
+        except (OSError, subprocess.SubprocessError):
+            return False
+    log("Alt+Tab now shows every window (apps: Super+Tab)" if on else "Alt+Tab back to GNOME's default (apps)")
+    return True
+
+
 def accel_to_combo(accel):
     """GTK accelerator "<Super>d" / "<Primary><Alt>Page_Up" -> "super+d" / "ctrl+alt+pageup"."""
     mods = {"super": "super", "primary": "ctrl", "control": "ctrl", "ctrl": "ctrl", "alt": "alt", "shift": "shift"}
@@ -67,6 +92,8 @@ class Actions:
         self.wmctrl = kind == "x11" and shutil.which("wmctrl") is not None
         if kind in ("x11", "wayland"):
             self.show_keys, self.max_keys = self._linux_keys()
+            if getattr(cfg, "every_window", False):
+                gnome_every_window(True, log)
         else:
             self.show_keys, self.max_keys = "super+d", "super+up"
         self.focus = AppFocus(kind, keys, self.max_keys, log)

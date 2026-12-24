@@ -37,6 +37,7 @@ class Config:
     palm_picker: bool = True          # hold an open hand still: window picker (Alt+Tab stays open, move to pick)
     picker_hold: float = 0.8          # ...held still this long (longer than the pause before a swipe)
     picker_step: float = 0.07         # move the hand this share of the frame width to pick the next window
+    every_window: bool = True         # Ubuntu/GNOME: Alt+Tab shows every window, not apps (the app sets it)
     check_updates: bool = True        # look for a newer version on GitHub when the app opens
     idle_after: float = 5.0           # no hand this long -> check the camera less often
     idle_fps: int = 8

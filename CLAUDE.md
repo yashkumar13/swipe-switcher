@@ -22,7 +22,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (96 tests, about 10 s with the GUI test).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (100 tests, about 10 s with the GUI test).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -202,8 +202,11 @@ swipe after a long pause must not skip four windows); `PICK_END_FRAMES` 3 sure n
 drops engagement (lowering the hand isn't a swipe). `actions._pick`: start = Alt down, Tab, Shift+Tab (switcher open
 on the current window: letting go without moving changes nothing); if Alt is still held from a swipe it carries on
 from that window; `tick()` never lets go of Alt while picking; done = Alt up. Same keys on all three platforms.
-GNOME's Alt+Tab switches **apps** (windows grouped); for every window bind switch-windows to Alt+Tab. Tests:
-`tests/test_picker.py`.
+GNOME's Alt+Tab switches **apps** (windows grouped), so since beta 0.7.2 the app sets it itself (owner: "no terminal
+commands, just the app"): `actions.gnome_every_window(on)` binds switch-windows to Alt+Tab and switch-applications to
+Super+Tab via gsettings (only on GNOME, only if not already so), on engine start when `cfg.every_window` (default on);
+turning the Settings switch off resets the four keys to GNOME's defaults. Tests: `tests/test_picker.py`,
+`tests/test_every_window.py`.
 
 **Holds** (`_hold`): pose held still (speed < 2 × `still_speed`) for `hold_time` 0.5 s (✊ and 👎: 2× = 1 s,
 `LONG_HOLD`), fires once per hold. ✊ is ignored for `FIST_AFTER_SWIPE` 2 s after a swipe (closing the hand to bring
