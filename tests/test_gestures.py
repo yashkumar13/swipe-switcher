@@ -13,7 +13,10 @@ def run(path, pose=OPEN, cfg=None, hold=0.3, start=0.0):
     return feed(d, path, pose, hold, start), d
 
 
-def feed(d, path, pose=OPEN, hold=0.3, start=0.0):
+def feed(d, path, pose=OPEN, hold=0.3, start=0.0, tail=None):
+    """tail: the hand rests this long after the path, as a real hand does. Since 0.6.5 a swipe is decided
+    once its stroke is over (owner's request: a wind-up the other way used to fire), so a simulated swipe
+    needs a few frames after it. Default 0.3 s for swipe shapes, none for hold signs."""
     out, t = [], start
     for _ in range(int(hold * FPS)):
         r = d.update(t, *path[0], pose)
@@ -21,6 +24,10 @@ def feed(d, path, pose=OPEN, hold=0.3, start=0.0):
         t += 1 / FPS
     for x, y in path:
         r = d.update(t, x, y, pose)
+        out += [r] if r else []
+        t += 1 / FPS
+    for _ in range(int((0.3 if tail is None and pose in (OPEN, TWO) else tail or 0) * FPS)):
+        r = d.update(t, *path[-1], pose)
         out += [r] if r else []
         t += 1 / FPS
     return out
@@ -390,8 +397,8 @@ def test_minimise_still_works_on_its_own():
 
 
 # ---- 0.5.7: swipe up must work like the others ---------------------------------------------
-def feed_open(d, path, open_vals, hold=0.4, start=0.0):
-    """Like feed(), with an openness value per frame (sure open hand)."""
+def feed_open(d, path, open_vals, hold=0.4, start=0.0, tail=0.3):
+    """Like feed(), with an openness value per frame (sure open hand). tail: see feed()."""
     out, t = [], start
     for _ in range(int(hold * FPS)):
         r = d.update(t, *path[0], OPEN, True, open_vals[0])
@@ -399,6 +406,10 @@ def feed_open(d, path, open_vals, hold=0.4, start=0.0):
         t += 1 / FPS
     for (x, y), o in zip(path, open_vals):
         r = d.update(t, x, y, OPEN, True, o)
+        out += [r] if r else []
+        t += 1 / FPS
+    for _ in range(int(tail * FPS)):
+        r = d.update(t, *path[-1], OPEN, True, open_vals[-1])
         out += [r] if r else []
         t += 1 / FPS
     return out, t
@@ -437,11 +448,10 @@ def test_up_after_down_restores_after_a_pause():
 
 def test_dropping_hand_right_after_down_does_not_restore():
     d = SwipeDetector(Config())
-    out, t = feed_open(d, line(0.5, 0.35, 0.5, 0.65, 0.3), [1.6] * 9)
-    assert out == [DOWN]
-    # no pause: hand goes straight back up
-    out, _ = feed_open(d, line(0.5, 0.65, 0.5, 0.3, 0.3), [1.6] * 9, hold=0.0, start=t)
-    assert out == []
+    out, t = feed_open(d, line(0.5, 0.35, 0.5, 0.65, 0.3), [1.6] * 9, tail=0.0)
+    # no pause: hand goes straight back up (since 0.6.5 the down is decided once this is over)
+    more, _ = feed_open(d, line(0.5, 0.65, 0.5, 0.3, 0.3), [1.6] * 9, hold=0.0, start=t)
+    assert out + more == [DOWN]
 
 
 def test_thumbs_up_hold_survives_unsure_frames():
@@ -549,3 +559,47 @@ def test_thumbs_up_at_64_percent_counts_when_the_shape_is_clear():
         assert resolve_pose("Thumb_Up", 0.52, OTHER, lm=side_thumbs_up(flip)) == (THUMBS_UP, True)
     assert resolve_pose("Thumb_Up", 0.45, OTHER) == (OTHER, False)        # below the model minimum, no hand points
     assert resolve_pose("Thumb_Up", 0.64, OTHER)[1] is False               # no hand points: still needs 65%
+
+
+# ---- 0.6.5: a small move the other way first (wind-up) fired the wrong direction -------------
+def smooth(x0, x1, secs, y=0.5):
+    """A real hand stroke: speeds up, then slows down (not a constant-speed line)."""
+    n = max(3, int(secs * FPS))
+    return [(x0 + (x1 - x0) * f * f * (3 - 2 * f), y) for f in (i / (n - 1) for i in range(n))]
+
+
+def test_wind_up_before_a_swipe_counts_as_the_swipe_only():
+    for want, s in ((RIGHT, 1), (LEFT, -1)):
+        for back, pause in ((0.15, 0), (0.22, 0), (0.22, 2), (0.12, 1)):
+            x = 0.5 - s * 0.1
+            path = [(x, 0.5)] * 12                                    # show the hand
+            path += smooth(x, x - s * back, 0.2)                      # wind-up the other way
+            path += [path[-1]] * pause
+            path += smooth(x - s * back, x - s * back + s * 0.32, 0.3)  # the real swipe
+            path += [path[-1]] * 15                                   # hand stops
+            out, _ = run(path, hold=0.0)
+            assert out == [want], (want, back, pause, out)
+
+
+def test_swipe_then_quick_smaller_return_is_one_swipe():
+    path = [(0.35, 0.5)] * 12 + smooth(0.35, 0.68, 0.3) + smooth(0.68, 0.52, 0.35) + [(0.52, 0.5)] * 15
+    out, _ = run(path, hold=0.0)
+    assert out == [RIGHT]
+
+
+def test_swipe_out_of_the_picture_still_counts():
+    d = SwipeDetector(Config())
+    out = feed(d, [(0.4, 0.5)] * 12 + smooth(0.4, 0.68, 0.25)[:-2], hold=0.0)   # hand leaves mid-slowdown
+    t = 12 / FPS + 0.25
+    for k in range(12):
+        r = d.update(t + k / FPS)                                                 # no hand
+        out += [r] if r else []
+    assert out == [RIGHT]
+
+
+def test_closing_the_hand_after_a_swipe_counts_the_swipe_and_never_locks():
+    from swipe_switcher.gestures import FIST
+    d = SwipeDetector(Config())
+    out = feed(d, [(0.4, 0.5)] * 12 + smooth(0.4, 0.68, 0.25), hold=0.0)
+    out += feed(d, [(0.68, 0.5)] * 45, pose=FIST, hold=0.0, start=0.7)           # fist straight after
+    assert out == [RIGHT]

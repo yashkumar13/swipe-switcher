@@ -4,7 +4,7 @@ Read all of this before you change anything. This file is the project's memory: 
 works, every bug we hit and exactly how it was fixed, and the rules that stop a new feature from breaking an old one.
 
 - Repo: https://github.com/yashkumar13/swipe-switcher (public). Work happens directly on `main`.
-- Current version: **0.6.4** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
+- Current version: **0.7.0** (`swipe_switcher/__init__.py`). Release notes: `packaging/RELEASE_NOTES.md`.
 - Releases: https://github.com/yashkumar13/swipe-switcher/releases (CI builds every push to `main`).
 - Download page (a claude.ai artifact the owner uses as the "install page"): slug
   `53f2abb6-704b-447f-8af8-243228dd4142`, https://claude.ai/artifact/BNF4VvyTK1aZDHWryhmZRs
@@ -17,7 +17,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (81 tests, < 1 s).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (87 tests, about 10 s with the GUI test).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -133,7 +133,8 @@ Apps list, custom key combo (`keys:ctrl+shift+t`), none.
 - Settings: swipe length, hold time, open-hand-only, camera number, start with computer (opens minimised and
   starts), add to Start/apps menu, fix key permission (Linux Wayland), updates (auto-check toggle, Check now),
   settings file path. Help page with tips and Linux notes.
-- Closing the window **quits the app completely** (no tray leftovers). One instance only: a second launch brings
+- Closing the window **hides it to the tray** and gestures keep running (`brand.CLOSE_TO_TRAY`, owner's choice
+  since 0.7.0). Quit is in the tray menu; with no tray available, X quits. One instance only: a second launch brings
   the first window forward.
 - Responsive layout: cards stack and tiles reflow on narrow windows; min size 640×480.
 - In-app updates: banner "Update now" → downloads the installer from the latest GitHub release and installs
@@ -338,6 +339,17 @@ StartupWMClass; when not found the log lists the pinned apps (`apps.last_favorit
 (`test_pinned_app_found_by_what_its_launcher_runs`)
 
 ---
+
+**0.7.0** (tested by the owner as 0.6.5 / 0.6.6 beta): a small wind-up or the returning hand fired the wrong
+direction, because a swipe fired after the first 20% of movement → `_stroke()` judges the whole stroke: a candidate from
+`_swipe()` stays `pending` until the hand slows to half its peak speed, or fires at once on a long fast stroke; positions
+go through a 1€ filter (`OneEuro`). The X now hides to the tray. The simulated paths in the tests rest briefly after each
+stroke because swipes fire at its end.
+
+**Beta builds:** `swipe_switcher/brand.py` `BETA = True` makes a separate app (own name, settings, AppId, .deb, lock, no
+updates). The branch `claude/stroke-swipes` carries that switch plus beta names in packaging, spec and CI, and every push
+there publishes a pre-release `v<version>-beta`, which the normal updater ignores. New, camera-untested features go there
+first. To promote: copy the code and tests to main, but keep `BETA = False` and main's packaging / spec / CI files.
 
 ## 9. Testing
 

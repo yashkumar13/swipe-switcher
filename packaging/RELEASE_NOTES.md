@@ -1,7 +1,14 @@
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.6.4:** thumbs up counts at 50–65% sure when the thumb clearly points up (the right hand stopped at 64%).
+**New in 0.7.0:** the tested beta is now the main version.
+- Swipes are judged by the whole stroke. A small wind-up before a swipe, or your hand coming back after it, no longer
+  fires the wrong direction, and shaky hand paths are smoothed.
+- The window's close button now hides the app to the tray icon (top bar on Ubuntu, taskbar corner on Windows) and
+  gestures keep working. To stop it completely, use Quit in the tray icon's menu.
+- If you installed Swipe Switcher Beta, you can uninstall it. Don't run both at once: they share the camera.
+
+**0.6.4:** thumbs up counts at 50–65% sure when the thumb clearly points up (the right hand stopped at 64%).
 Ubuntu: a pinned app is found in the dock even when its launcher has an unusual name (VS Code showed "pin it to your
 dock" although it was pinned): the app now looks at what each pinned launcher runs. If it still can't find it, the
 log file lists your pinned apps.

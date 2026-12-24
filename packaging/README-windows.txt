@@ -22,7 +22,7 @@ HOW TO USE
 - Hold THUMBS UP for half a second = VS Code.  Hold your INDEX FINGER UP = Chrome (or pick Brave in Gestures).
 - Hold a CLOSED FIST (knuckles to the camera) for one second = lock the computer (like Windows+L).
 - Going the other way right after a swipe? Pause first, or close your hand while bringing it back.
-- PAUSE button stops it. Closing the window quits the app completely: nothing stays in the tray or the background.
+- PAUSE button stops it. Closing the window hides it to the tray icon and gestures keep working; Quit in the tray menu ends it.
 
 CHANGE THINGS
 - Gestures tab: pick what each gesture does, then Save.
