@@ -22,7 +22,7 @@ works, every bug we hit and exactly how it was fixed, and the rules that stop a 
 
 A previous session added features and broke existing ones. These rules exist so that never happens again.
 
-1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (87 tests, about 10 s with the GUI test).
+1. **Run the whole test suite before and after every change:** `python -m pytest -q tests` (96 tests, about 10 s with the GUI test).
    All must pass. Never delete, skip, weaken or "update to match" an existing test to make a change pass. If an
    old test fails, your change broke a feature: fix the change. The only exception: the owner explicitly asked
    for that behaviour to change. Then say so in the commit message.
@@ -124,6 +124,7 @@ gesture name or None → `actions.handle(gesture)` → GUI events. With no hand 
 | ☝️ index up | hold ½ s | Chrome (Brave etc. selectable) |
 | ✊ upright fist | hold 1 s | lock the computer |
 | 🤟 / 👎 | hold | free to assign (none by default) |
+| ✋ open hand | hold still ~0.8 s, move, close/lower | **window picker** (beta 0.7.1): Alt+Tab switcher stays open, sideways = pick, close hand or lower it = switch (Settings toggle `palm_picker`) |
 
 Actions available: next/prev window, next/prev tab, minimise all, restore all, lock screen, open any app from the
 Apps list, custom key combo (`keys:ctrl+shift+t`), none.
@@ -190,6 +191,19 @@ ILoveYou→love_you, Thumb_Down→thumbs_down, Closed_Fist→fist, Pointing_Up�
    shorter; bugs 0.5.4 / 0.5.8).
 9. Shape: ≥ `pose_ratio` 35% of frames open (V sign → tabs), when `require_open_palm`.
 10. `cooldown` 0.5 s, history cleared after firing: one stroke = one action.
+
+**Window picker** (beta 0.7.1, `_pick_begin` / `_pick` / `_pick_end`, owner's request): an open hand, sure and
+`steady`, staying within `PICK_STILL` 0.05 (1€-smoothed) of one spot for `picker_hold` 0.8 s → `pick_start` (a slow
+drift is not "still": `test_slow_drift_is_ignored` caught that). While picking only picker events come out: every
+`picker_step` 0.07 of smoothed sideways movement → `pick_next` / `pick_prev` (the anchor moves one step at a time:
+hysteresis, jitter never steps); a stroke faster than `PICK_FLICK` 1.0 widths/s moves **one** window only (a habitual
+swipe after a long pause must not skip four windows); `PICK_END_FRAMES` 3 sure non-open frames, the hand gone
+> `lost_grace`, or `PICK_MAX` 20 s → `pick_done`, which also sets `last_swipe_t` (the closing fist doesn't lock) and
+drops engagement (lowering the hand isn't a swipe). `actions._pick`: start = Alt down, Tab, Shift+Tab (switcher open
+on the current window: letting go without moving changes nothing); if Alt is still held from a swipe it carries on
+from that window; `tick()` never lets go of Alt while picking; done = Alt up. Same keys on all three platforms.
+GNOME's Alt+Tab switches **apps** (windows grouped); for every window bind switch-windows to Alt+Tab. Tests:
+`tests/test_picker.py`.
 
 **Holds** (`_hold`): pose held still (speed < 2 × `still_speed`) for `hold_time` 0.5 s (✊ and 👎: 2× = 1 s,
 `LONG_HOLD`), fires once per hold. ✊ is ignored for `FIST_AFTER_SWIPE` 2 s after a swipe (closing the hand to bring

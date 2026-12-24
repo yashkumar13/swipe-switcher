@@ -1,7 +1,15 @@
+**Swipe Switcher Beta: a test build, installed next to the normal app (its own name, folder and settings).**
+Don't run both at once (they share the camera). No in-app updates: download new betas here.
+Beta downloads: `SwipeSwitcherBeta-Setup.exe`, `swipe-switcher-beta_<version>_amd64.deb`.
+
+**New in 0.7.1 beta: window picker.** Hold your open hand still for about a second: the Alt+Tab window switcher opens
+and stays open. Move your hand left or right to pick a window (a quick flick moves one window), then close your hand
+or lower it to switch. Letting go without moving keeps the window you're on. Turn it off in Settings → Window picker.
+
 **Download:** `SwipeSwitcher-Setup.exe` (Windows 10/11 installer) or `swipe-switcher_<version>_amd64.deb`
 (Ubuntu / Debian). Portable copies: `SwipeSwitcher-windows.zip`, `SwipeSwitcher-linux.tar.gz`.
 
-**New in 0.7.0:** the tested beta is now the main version.
+**0.7.0:** the tested beta is now the main version.
 - Swipes are judged by the whole stroke. A small wind-up before a swipe, or your hand coming back after it, no longer
   fires the wrong direction, and shaky hand paths are smoothed.
 - The window's close button now hides the app to the tray icon (top bar on Ubuntu, taskbar corner on Windows) and

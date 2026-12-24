@@ -733,6 +733,9 @@ class Window(QMainWindow):
                                                     2, 15, lambda x: f"{x / 10:.1f} s")
         self.open_only = self._toggle_row(det, "Open hand only",
                                           "Only count swipes made with an open hand or V sign (fewer accidents)")
+        self.picker = self._toggle_row(det, "Window picker",
+                                       "Hold an open hand still for a second to open the window switcher, move to "
+                                       "pick, close or lower your hand to switch")
         v.addWidget(det)
 
         cam = Card(pad=22, spacing=16)
@@ -826,8 +829,11 @@ class Window(QMainWindow):
             ("3", "Swipe", "Show your open hand for a moment, then one quick, straight move across about a fifth "
                            "of the picture. To go the other way next, pause first, or close your hand while "
                            "you bring it back."),
-            ("4", "Hold a sign", "👍 or 🤟: hold still for half a second to jump to that app."),
-            ("5", "Make it yours", "Gestures: pick what each one does. Apps: add apps to jump to. Settings: swipe "
+            ("4", "Pick a window", "Hold your open hand still for about a second: the window switcher opens and "
+                                   "stays open. Move your hand left or right to pick, then close your hand or lower "
+                                   "it to switch to that window. Turn it off in Settings."),
+            ("5", "Hold a sign", "👍 or 🤟: hold still for half a second to jump to that app."),
+            ("6", "Make it yours", "Gestures: pick what each one does. Apps: add apps to jump to. Settings: swipe "
                                    "length, hold time, start with your computer."),
         ]
         for num, title, text in steps:
@@ -931,6 +937,7 @@ class Window(QMainWindow):
         self.hold.setValue(round(c.hold_time * 10))
         self.camera.setValue(c.camera)
         self.open_only.setChecked(c.require_open_palm)
+        self.picker.setChecked(c.palm_picker)
         self.auto_updates.setChecked(c.check_updates)
         try:
             self.autostart.setChecked(system.autostart_enabled())
@@ -965,6 +972,7 @@ class Window(QMainWindow):
         c.hold_time = self.hold.value() / 10
         c.camera = self.camera.value()
         c.require_open_palm = self.open_only.isChecked()
+        c.palm_picker = self.picker.isChecked()
         c.check_updates = self.auto_updates.isChecked()
         return c
 
@@ -1041,6 +1049,15 @@ class Window(QMainWindow):
             self._set_status(data, GREEN if running else AMBER)
             if running:
                 self.hint.setText("Watching · show your open hand, then swipe")
+        elif kind == "gesture" and data[0].startswith("pick_"):  # window picker: count the switch, not each step
+            gesture = data[0]
+            if gesture == "pick_done":
+                self.count += 1
+                self.counter.setText(str(self.count))
+            self.last_emoji.setText("✋")
+            self.last.setText({"pick_start": "Window picker  →  move your hand to pick",
+                               "pick_done": "Window picker  →  switched"}.get(gesture, "Window picker  →  picking"))
+            self.reason.setText("")
         elif kind == "gesture":
             gesture, action = data
             self.count += 1

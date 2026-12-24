@@ -8,6 +8,10 @@ Actions:
   app:<name>                  bring that app (from "apps") to the front, maximised; start it if needed
   keys:<combo>                press any shortcut, e.g. keys:ctrl+shift+t
   none                        do nothing
+
+Window picker events (not in the mapping; on while cfg.palm_picker): pick_start holds Alt and opens the
+system's Alt+Tab switcher on the current window, pick_next / pick_prev move the selection (Tab / Shift+Tab),
+pick_done lets go of Alt, which switches to the selected window. Same keys on Windows, X11 and Wayland.
 """
 
 import os
@@ -57,6 +61,7 @@ class Actions:
         self.kind = kind
         self.log = log
         self.alt_held = False
+        self.picking = False
         self.last_switch = 0.0
         self.minimized = False
         self.wmctrl = kind == "x11" and shutil.which("wmctrl") is not None
@@ -106,6 +111,9 @@ class Actions:
     # ---- gestures ----------------------------------------------------------
     def handle(self, gesture):
         self.note = ""
+        if gesture.startswith("pick_"):
+            self._pick(gesture)
+            return "window_picker"
         action = self.cfg.gestures.get(gesture, "none")
         if action == "next_window":
             self._switch(True)
@@ -129,7 +137,7 @@ class Actions:
 
     def tick(self):
         """Call every frame: lets go of Alt once you stop swiping, so the chosen window comes forward."""
-        if self.alt_held and time.monotonic() - self.last_switch > self.cfg.hold_alt_for:
+        if self.alt_held and not self.picking and time.monotonic() - self.last_switch > self.cfg.hold_alt_for:
             self._let_go_alt()
 
     def close(self):
@@ -145,6 +153,27 @@ class Actions:
             self.keys.down("alt")
             self.alt_held = True
         self.keys.combo("tab" if forward else "shift+tab")
+        self.last_switch = time.monotonic()
+
+    def _pick(self, event):
+        if event == "pick_start":
+            self.log("Window picker open")
+            self.picking = True
+            if self.keys and not self.alt_held:
+                # Alt+Tab opens the switcher on the previous window, Shift+Tab goes back to this one:
+                # letting go without moving changes nothing. Right after a swipe Alt is still down and the
+                # switcher is open: carry on from the window the swipe picked.
+                self.keys.down("alt")
+                self.alt_held = True
+                self.keys.combo("tab")
+                self.keys.combo("shift+tab")
+        elif event in ("pick_next", "pick_prev") and self.picking:
+            if self.keys:
+                self.keys.combo("tab" if event == "pick_next" else "shift+tab")
+        elif event == "pick_done":
+            self.log("Window picked")
+            self.picking = False
+            self._let_go_alt()
         self.last_switch = time.monotonic()
 
     def _combo(self, text, combo):

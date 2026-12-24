@@ -23,6 +23,16 @@ RIGHT, LEFT, UP, DOWN = "right", "left", "up", "down"
 TAB_RIGHT, TAB_LEFT = "tab_right", "tab_left"
 OPEN, TWO, THUMBS_UP, LOVE_YOU, OTHER = "open", "two", "thumbs_up", "love_you", "other"
 THUMBS_DOWN, FIST, POINT_UP = "thumbs_down", "fist", "point_up"
+# window picker (0.7.1): hold an open hand still -> Alt+Tab switcher stays open, sideways moves pick, closing or
+# lowering the hand switches to the picked window
+PICK_START, PICK_NEXT, PICK_PREV, PICK_DONE = "pick_start", "pick_next", "pick_prev", "pick_done"
+PICK_EVENTS = (PICK_START, PICK_NEXT, PICK_PREV, PICK_DONE)
+PICK_END_FRAMES = 3             # a sure closed / other hand shape this many frames in a row ends the picker
+PICK_MAX = 20.0                 # s: the picker never stays open longer than this
+PICK_FLICK = 1.0                # frame widths / s: faster than this is a flick (a swipe): one window per flick,
+                                # however far it goes. Slower moves pick window by window.
+PICK_STILL = 0.05               # the open hand must stay this close (smoothed) to where it stopped: a slow drift
+                                # is not holding still
 HOLD_POSES = (THUMBS_UP, LOVE_YOU, THUMBS_DOWN, FIST, POINT_UP)
 LONG_HOLD = (THUMBS_DOWN, FIST)  # need 2x hold_time: harder to do by accident
 HOLD_MIN_SCORE = 0.65            # hold signs fire actions while still: the model must be sure
@@ -220,12 +230,22 @@ class GestureDetector:
         self.hold_seen = -1e9                # last frame the held sign was really seen
         self.streak_pose, self.streak = None, 0
         self.engaged_until = -1e9          # an open hand / V sign was clearly shown: swipes allowed until then
+        self.picking = False                # window picker open (Alt held, switcher showing)
+        self.open_still_since = None        # open hand held steady since (opens the picker)
+        self.still_at = (0.0, 0.0)          # ...around this (smoothed) spot
+        self.pick_anchor = self.pick_since = 0.0
+        self.pick_off = 0                   # frames in a row showing a closed / other hand while picking
         self.reason = ""                    # why the last movement didn't count (for --debug)
 
     # ------------------------------------------------------------------
     def update(self, t, x=None, y=None, pose=OPEN, sure=True, open_=None):
         c = self.cfg
         if x is None:
+            self.open_still_since = None
+            if self.picking:  # hand lowered out of view: switch to the picked window
+                if self.lost_since is None:
+                    self.lost_since = t
+                return self._pick_end(t) if t - self.lost_since > c.lost_grace else None
             if self.pending:  # swiped out of the picture
                 return self._fire(t, self.pending["dir"])
             # fast swipes blur: forgive the tracker losing the hand for a few frames
@@ -277,8 +297,19 @@ class GestureDetector:
         elif sure:
             self.streak = 0
 
+        if self.picking:
+            return self._pick(t, pose, sure, abs(x - x0) / max(t - t0, 1e-3))
         if self.pending and sure and pose not in SWIPE_POSES:
             return self._fire(t, self.pending["dir"])  # hand closing after the swipe: the stroke is over
+        # window picker: an open hand held still for picker_hold (longer than the short pause before a swipe)
+        if getattr(c, "palm_picker", False) and sure and pose == OPEN and steady and not self.pending:
+            if self.open_still_since is None or math.hypot(self.sx - self.still_at[0],
+                                                           self.sy - self.still_at[1]) > PICK_STILL:
+                self.open_still_since, self.still_at = t, (self.sx, self.sy)
+            if t - self.open_still_since >= c.picker_hold and t - self.hand_since >= c.settle_time:
+                return self._pick_begin(t)
+        elif sure or not steady:
+            self.open_still_since = None
 
         held = self._hold(t, pose if sure else None, speed)
         if held:
@@ -303,6 +334,42 @@ class GestureDetector:
         self.reason = ""
         self.history.clear()
         return direction
+
+    def _pick_begin(self, t):
+        self.picking, self.pick_since, self.pick_off, self.flicked = True, t, 0, False
+        self.pick_anchor = self.sx
+        self.history.clear()
+        self.reason = ""
+        return PICK_START
+
+    def _pick(self, t, pose, sure, vx=0.0):
+        """Picker open: every picker_step of sideways movement moves the selection one window; a fast flick moves
+        it one window only (a habitual swipe must not skip four windows)."""
+        c = self.cfg
+        if vx < PICK_FLICK / 2:
+            self.flicked = False
+        if self.flicked:
+            self.pick_anchor = self.sx  # the rest of the flick doesn't count
+            return None
+        self.pick_off = self.pick_off + 1 if sure and pose not in SWIPE_POSES else 0
+        if self.pick_off >= PICK_END_FRAMES or t - self.pick_since > PICK_MAX:
+            return self._pick_end(t)
+        dx = self.sx - self.pick_anchor
+        if abs(dx) >= c.picker_step:  # the anchor moves one step at a time: built-in hysteresis
+            self.pick_anchor += c.picker_step if dx > 0 else -c.picker_step
+            self.flicked = vx > PICK_FLICK
+            return PICK_NEXT if dx > 0 else PICK_PREV
+        return None
+
+    def _pick_end(self, t):
+        self.picking = False
+        self.open_still_since = None
+        self.last_swipe_t = t          # the fist that closes the picker is not a lock (FIST_AFTER_SWIPE)
+        self.engaged_until = -1e9      # lowering the hand afterwards is not a swipe
+        self.rested = True
+        self.history.clear()
+        self.pending = None
+        return PICK_DONE
 
     def _stroke(self, t, x, y, pose, sure, open_):
         """Decide a swipe once its stroke is over. Gesture research splits a movement into
