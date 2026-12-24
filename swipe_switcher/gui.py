@@ -734,8 +734,6 @@ class Window(QMainWindow):
                                                     2, 15, lambda x: f"{x / 10:.1f} s")
         self.open_only = self._toggle_row(det, "Open hand only",
                                           "Only count swipes made with an open hand or V sign (fewer accidents)")
-        self.palm_only = self._toggle_row(det, "Palm only",
-                                          "Ignore your hand when it shows its back to the camera (fewer accidents)")
         self.picker = self._toggle_row(det, "Window picker",
                                        "Hold an open hand still for a second to open the window switcher, move to "
                                        "pick, close or lower your hand to switch")
@@ -945,7 +943,6 @@ class Window(QMainWindow):
         self.camera.setValue(c.camera)
         self.open_only.setChecked(c.require_open_palm)
         self.picker.setChecked(c.palm_picker)
-        self.palm_only.setChecked(c.palm_only)
         self.every_window.setChecked(c.every_window)
         self.auto_updates.setChecked(c.check_updates)
         try:
@@ -982,7 +979,6 @@ class Window(QMainWindow):
         c.camera = self.camera.value()
         c.require_open_palm = self.open_only.isChecked()
         c.palm_picker = self.picker.isChecked()
-        c.palm_only = self.palm_only.isChecked()
         c.every_window = self.every_window.isChecked()
         c.check_updates = self.auto_updates.isChecked()
         return c
